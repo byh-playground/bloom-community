@@ -66,8 +66,8 @@ const changed = (page, { x = 0, y = 0, dx, dy }) =>
         },
         { x, y, dx, dy },
     );
-const preview = 'https://byh-playground.github.io/bloom-soulmori/';
 async function desktop(address, mode) {
+    const preview = new URL('/bloom-soulmori/?bloomCommunity=1', address).href;
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const workers = [];
     const errors = [];
@@ -82,7 +82,13 @@ async function desktop(address, mode) {
                 'Cross-Origin-Embedder-Policy': 'require-corp',
                 'Cross-Origin-Resource-Policy': 'cross-origin',
             },
-            body: '<!doctype html><title>Portal lifecycle fixture</title><p>Preview</p>',
+            body: `<!doctype html><title>Portal lifecycle fixture</title><button id="fixture-return">마을로</button>
+                <script type="module">
+                    import {joinCommunity} from '/src/integration/bridge.js';
+                    const connection = await joinCommunity();
+                    document.getElementById('fixture-return').onclick = connection.requestReturn;
+                    connection.ready();
+                </script>`,
         }),
     );
     await p.goto(address);
@@ -149,7 +155,7 @@ async function desktop(address, mode) {
         assert.equal(await p.locator('#game iframe').getAttribute('src'), preview);
         assert.equal(p.workers().length, 0);
         assert.equal(await p.locator('html').getAttribute('data-scene'), 'game');
-        await p.locator('#back').click();
+        await p.frameLocator('#game iframe').locator('#fixture-return').click();
         await ready(p, mode);
         await p.getByText('파티 2명 · AI 동료').waitFor();
         assert.equal(await p.locator('iframe').count(), 0);

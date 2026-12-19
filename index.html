@@ -19,12 +19,16 @@
             <button id="action" type="button" disabled>손잡기</button>
             <section id="portal" aria-labelledby="portalTitle" hidden>
                 <h2 id="portalTitle"></h2>
-                <p>독립 미리보기</p>
+                <p>혼자 플레이</p>
                 <button id="enter" type="button">▶ 플레이</button>
                 <button id="cancel" type="button">닫기</button>
             </section>
             <section id="game" hidden>
-                <button id="back" type="button">← 마을로</button>
+                <div id="game-connection">
+                    <p id="game-status" role="status"></p>
+                    <button id="game-retry" type="button" hidden>다시 시도</button>
+                    <button id="back" type="button">← 마을로</button>
+                </div>
             </section>
         </main>
         <script type="module" src="./src/main.js"></script>

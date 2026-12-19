@@ -105,11 +105,13 @@ button {
     height: 100%;
     border: 0;
 }
-#back {
+#game-connection {
     position: absolute;
+    inset: 0;
     z-index: 2;
-    top: 8px;
-    left: 8px;
+    align-content: center;
+    text-align: center;
+    background: #172b34;
 }
 [hidden] {
     display: none !important;

@@ -32,7 +32,7 @@ export const portals = [
         y: 146,
         name: '소울모리',
         color: '#b8a2ff',
-        previewUrl: 'https://byh-playground.github.io/bloom-soulmori/',
+        previewUrl: new URL('../../bloom-soulmori/', import.meta.url).href,
     },
     { id: 'rally-frontier', x: 190, y: 135, name: '쌀콩팡', color: '#f4cf82' },
     { id: 'numori', x: 770, y: 135, name: '넘모리', color: '#80d6c9' },
