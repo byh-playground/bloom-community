@@ -4,11 +4,13 @@ import { portals, residents } from './config.js';
 import { FRAME_BYTES } from './frame.js';
 import { createInput } from './input.js';
 import { createPoseView } from './presentation/poses.js';
+import { createVillageCamera } from './presentation/camera.js';
+import { createVillageSound } from './presentation/sound.js';
 import { createRenderer } from './presentation/renderer.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
-const uiHint = $('hint').textContent;
+const uiHint = $('hint').innerHTML;
 const portalPanel = $('portal');
 const gamePanel = $('game');
 const debug = new URLSearchParams(location.search).has('debug');
@@ -20,6 +22,7 @@ let current = { phase: 'idle' };
 function setCurrent(next) {
     current = next;
     document.documentElement.dataset.scene = current.phase;
+    if (current.phase !== 'village') delete document.documentElement.dataset.renderStats;
     $('action').disabled = current.phase !== 'village';
     $('retry').hidden = current.phase !== 'failed';
 }
@@ -32,6 +35,8 @@ function teardownVillage(scene) {
     cancelAnimationFrame(scene.frame);
     scene.input?.dispose();
     scene.renderer?.dispose();
+    scene.camera?.close();
+    void scene.sound?.dispose();
 }
 async function fail(scene, error) {
     if (current !== scene) return;
@@ -48,11 +53,14 @@ function showPortal(scene, id) {
     if (!portal) return;
     scene.portal = portal;
     $('portalTitle').textContent = portal.name;
+    if (portalPanel.hidden) scene.sound?.play('gate');
     portalPanel.hidden = false;
 }
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
     if (event.type === 'party') {
+        if (scene.phase === 'village' && event.member !== null && event.member !== scene.member)
+            scene.sound?.play('join');
         scene.member = event.member;
         reflectParty(scene.member);
     }
@@ -83,14 +91,24 @@ function draw(scene, nowMs) {
         scene.host.readFrame((bytes) => scene.poses.receive(bytes, nowMs));
         if (scene.poses.tick >= 0) {
             const view = scene.poses.frame(nowMs);
-            const player = debug ? view.sample(residents[0].id, 0) : null;
-            const stats = scene.renderer.draw(view, scene.member);
-            if (debug && stats)
+            const player = view.sample(residents[0].id, 0);
+            if (!player) return;
+            scene.camera.follow(player, nowMs);
+            const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport);
+            if (debug && stats) {
+                const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
                     player,
+                    portal: scene.camera.project(portals[0].x, portals[0].y),
+                    elsewhere: scene.camera.project(portals[1].x, portals[1].y),
+                    teammate:
+                        scene.member === null ? null : view.sample(residents[scene.member].id, 0),
+                    audio: audio?.state,
+                    feedback: audio?.bySound,
                     ...stats,
                 });
+            }
         }
     } catch (error) {
         void fail(scene, error);
@@ -120,10 +138,13 @@ async function startVillage(checkpoint) {
             return;
         }
         scene.host = host;
+        scene.camera = createVillageCamera(canvas);
         scene.renderer = createRenderer(canvas);
+        scene.sound = createVillageSound();
         scene.poses = createPoseView();
         scene.pacer = new FramePacer({ minHz: 60 });
         scene.input = createInput(canvas, $('stick'), {
+            worldPoint: scene.camera.worldPoint,
             onRelease() {
                 scene.lastInput = null;
                 if (scene.phase === 'village') host.send({ type: 'release' });
@@ -131,7 +152,7 @@ async function startVillage(checkpoint) {
         });
         setCurrent(Object.assign(scene, { phase: 'village' }));
         document.documentElement.dataset.simulationMode = host.mode;
-        $('hint').textContent = uiHint;
+        $('hint').innerHTML = uiHint;
         scene.frame = requestAnimationFrame((nowMs) => draw(scene, nowMs));
     } catch (error) {
         await fail(scene, error);

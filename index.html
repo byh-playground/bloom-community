@@ -10,17 +10,17 @@
         <main>
             <canvas id="world" width="960" height="540" aria-label="커뮤니티 마을"></canvas>
             <header>
-                <b>BLOOM <small>COMMUNITY</small></b>
+                <div class="brand"><small>BLOOM COMMUNITY</small><b>별빛 광장</b></div>
                 <span id="party">혼자 · AI 주민 3명</span>
             </header>
-            <aside id="hint" role="status">WASD / 조이스틱으로 이동 · 주민을 클릭해 손잡기</aside>
+            <aside id="hint" role="status"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></aside>
             <div id="stick"><i></i></div>
             <button id="retry" type="button" hidden>다시 시도</button>
             <button id="action" type="button" disabled>손잡기</button>
             <section id="portal" aria-labelledby="portalTitle" hidden>
                 <h2 id="portalTitle"></h2>
-                <p>독립 실행 미리보기 · 파티 연동 준비 중</p>
-                <button id="enter" type="button">게임 보기</button>
+                <p>독립 미리보기</p>
+                <button id="enter" type="button">▶ 플레이</button>
                 <button id="cancel" type="button">닫기</button>
             </section>
             <section id="game" hidden>

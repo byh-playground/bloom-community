@@ -1,5 +1,5 @@
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
-import { directions, H, portals, residents, W } from '../config.js';
+import { directions, portals, residents } from '../config.js';
 import { bakeVillage, cursorSize, portalSize, spriteSize } from './art.js';
 
 function connector(c, x, y, toX, toY, color, dashed = false) {
@@ -29,39 +29,85 @@ export function createRenderer(canvas) {
     const byId = new Map(residents.map(({ id }, i) => [id, i]));
     const characters = [];
     let disposed = false;
+    let lastParty = null;
+    let joinedAtMs = -Infinity;
+    const calm = globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function draw(frame, party) {
+    function draw(frame, party, camera) {
         if (disposed) return null;
         const elapsedMs = frame.timeMs;
-        if (!c.beginFrame({ width: W, height: H, clearColor: [0, 0, 0, 1] })) return null;
+        if (!c.beginFrame({ clearColor: [0.08, 0.14, 0.17, 1] })) return null;
+        camera.applyToContext(c);
         c.drawRegion(art.backdrop, 0, 0);
-        const glow = Math.round(1 + Math.sin(elapsedMs / 300));
-        portals.forEach((p, i) => sprite(c, art.gates[i][glow], p.x, p.y, portalSize));
+        portals.forEach((p, i) => sprite(c, art.gates[i], p.x, p.y, portalSize));
+        const gate = portals.find((p) => p.previewUrl);
+        if (gate) {
+            c.globalAlpha = calm ? 0.24 : 0.23 + (Math.sin(elapsedMs / 390) + 1) * 0.13;
+            sprite(c, art.pulse, gate.x, gate.y, portalSize);
+            c.globalAlpha = 1;
+        }
 
+        if (party !== lastParty) {
+            if (party !== null) joinedAtMs = elapsedMs;
+            lastParty = party;
+        }
         if (party !== null) {
             const local = frame.sample(residents[0].id, 0),
-                teammate = frame.sample(residents[party].id, 0);
-            if (local && teammate)
-                connector(c, local.x, local.y - 12, teammate.x, teammate.y - 12, '#f4d8a0');
+                mate = frame.sample(residents[party].id, 0);
+            if (local && mate) {
+                const length = Math.max(1, Math.hypot(local.x - mate.x, local.y - mate.y));
+                const armX = ((mate.x - local.x) / length) * 12,
+                    armY = ((mate.y - local.y) / length) * 8;
+                connector(
+                    c,
+                    local.x + armX,
+                    local.y - 16 + armY,
+                    mate.x - armX,
+                    mate.y - 16 - armY,
+                    '#efcc91',
+                    length > 56,
+                );
+                const age = elapsedMs - joinedAtMs;
+                if (!calm && age < 430) {
+                    c.globalAlpha = Math.max(0, 1 - age / 430) * 0.78;
+                    c.strokeStyle = '#fce5ae';
+                    c.lineWidth = 2;
+                    c.setLineDash([]);
+                    c.beginPath();
+                    c.ellipse(
+                        (local.x + mate.x) / 2,
+                        (local.y + mate.y) / 2,
+                        24 + age * 0.05,
+                        9 + age * 0.024,
+                    );
+                    c.stroke();
+                    c.globalAlpha = 1;
+                }
+            }
         }
         characters.length = 0;
         frame.forEach((pose, id) => characters.push({ pose, index: byId.get(id) }));
         characters.sort((left, right) => left.pose.y - right.pose.y);
         for (const { pose, index } of characters) {
-            const { x, y, cx, cy, dx, dy } = pose;
+            const { x, y, cx, cy, dx, dy, fx, fy } = pose;
             const visual = art.people[index];
-            const bob = dx || dy ? Math.round(Math.sin(elapsedMs / 75) * 2) : 0;
-            sprite(c, visual.bodies[bob + 2], x, y, spriteSize);
+            const facing =
+                Math.abs(fx) > Math.abs(fy) ? (fx < 0 ? 'left' : 'right') : fy < 0 ? 'up' : 'down';
+            const stride = dx || dy ? Math.round(Math.sin(elapsedMs / 75)) : 0;
+            sprite(c, visual.bodies[facing][stride + 1], x, y, spriteSize);
             directions.forEach((direction, j) => {
                 const active = direction.x * dx + direction.y * dy > 0;
                 c.drawRegion(
                     visual.keys[j][Number(active)],
-                    Math.round(x - 26 + j * 13),
+                    Math.round(x - 30 + j * 15),
                     Math.round(y + 12),
                 );
             });
-            connector(c, x, y - 22, cx, cy, residents[index].color, true);
-            sprite(c, visual.cursor, cx, cy, cursorSize);
+            c.globalAlpha = index === 0 ? 0.9 : 0.47;
+            connector(c, x, y - 28, cx + 3, cy - 1, residents[index].color, true);
+            c.globalAlpha = index === 0 ? 1 : 0.78;
+            sprite(c, visual.cursors[Number(Math.hypot(cx - x, cy - y) > 83)], cx, cy, cursorSize);
+            c.globalAlpha = 1;
         }
         characters.length = 0;
         c.drawRegion(art.shade, 0, 0);

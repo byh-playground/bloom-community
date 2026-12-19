@@ -104,25 +104,45 @@ async function desktop(address, mode) {
     );
     assert.equal((await readStats(p)).player.x, released.player.x);
     // Disabled portal, pointer drag over the active portal, and cancel.
-    await p.mouse.click(190, 135);
-    await p.mouse.move(480, 112);
+    const { portal, elsewhere } = await readStats(p);
+    await p.mouse.click(elsewhere.x, elsewhere.y);
+    await p.mouse.move(portal.x, portal.y);
     await p.mouse.down();
-    await p.mouse.move(534, 145, { steps: 4 });
+    await p.mouse.move(portal.x + 54, portal.y + 33, { steps: 4 });
     await p.mouse.up();
     await p.waitForFunction(
         (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 4,
         released.tick,
     );
     assert.equal(await p.locator('#portal').isVisible(), false);
-    await p.mouse.click(480, 112);
+    await p.mouse.click(portal.x, portal.y);
     await p.getByRole('heading', { name: '소울모리' }).waitFor();
     await p.locator('#cancel').click();
     assert.equal(await p.locator('#portal').isVisible(), false);
     await p.locator('#action').dblclick();
     await p.getByText('파티 2명 · AI 동료').waitFor({ timeout: 4000 });
+    await p.waitForFunction(
+        () => {
+            const { player, teammate, audio, feedback } = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats,
+            );
+            return (
+                teammate &&
+                Math.abs(teammate.x - (player.x - player.fy * 42)) < 10 &&
+                Math.abs(teammate.y - (player.y + player.fx * 42)) < 10 &&
+                audio === 'running' &&
+                feedback.join === 1 &&
+                feedback.gate >= 1
+            );
+        },
+        null,
+        { timeout: 4500 },
+    );
     for (let run = 0; run < 2; run++) {
-        const done = workers.at(-1).waitForEvent('close');
-        await p.mouse.click(480, 112);
+        const { portal: location } = await readStats(p);
+        await p.mouse.click(location.x, location.y);
+        await p.getByRole('heading', { name: '소울모리' }).waitFor({ timeout: 4000 });
+        const done = workers.at(-1).waitForEvent('close', { timeout: 7000 });
         await p.locator('#enter').click();
         await done;
         await p.locator('#game iframe').waitFor();
@@ -169,7 +189,10 @@ async function touch(address) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await changed(p, { dx: 0, dy: 0 });
     assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
-    console.log('mobile: held joystick, turn without lifting, touch cancel');
+    const { portal } = await readStats(p);
+    await p.touchscreen.tap(portal.x, portal.y);
+    await p.getByRole('heading', { name: '소울모리' }).waitFor();
+    console.log('mobile: held joystick, turn without lifting, touch cancel, camera-mapped portal');
     await p.close();
 }
 async function startupFailure(address) {
