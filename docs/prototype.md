@@ -1,0 +1,2 @@
+# Village prototype
+Local AI-only prototype. GameKit input and FramePacer are vendored from dist (input blob 71e5ad54cd546952b5dae94041082688b89ae423, simloop blob b725bfc8449d7313ada171868f72159fa77fdf1b). Canvas placeholder art. No online party, simulation Worker, SAB, authenticated context or actual Soulmori session integration yet. Soulmori iframe is standalone preview only. Pages workflow requires repository Pages source configured for Actions. First integration target Soulmori; Janggimori and Pinmori deferred during game jam testing.
