@@ -1,43 +1,40 @@
-# Runtime — 기술 검증 계획
+# Runtime — 마을 실행 및 검수
 
-상태: 설계 후보. 실제 배포/브라우저 검증 미실행.
+## 구현된 로컬 마을
 
-## 배포 및 런타임
+| 경계             | 소유하는 데이터와 동작                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| Dedicated Worker | 마을 위치, 주민 AI, 현재 입력, 논리 틱, AI 파티, 선택과 포털 판정                                     |
+| GameKit          | simulation-host 명령/이벤트 및 포즈 레인, simloop 논리 및 deadline, interpolation, input, WebGL2 제출 |
+| 메인             | DOM 입력, 모바일 조이스틱 모양, 표시 보간, 아틀라스 렌더, HUD, 포털 미리보기의 생명주기               |
+| 독립 게임 iframe | 자체 입력·모드·매칭·세션·규칙. Community는 현재 Context를 전달하지 않음                               |
 
-GitHub Pages의 동일 origin 내 저장소별 경로를 유지한다. Community Shell은 iframe으로 게임을 표시하며 파티/접속 연결을 유지한다. 마을 렌더/시뮬레이션/오디오는 게임 입장 시 종료한다. 게임 종료 시 Worker, WebGL 자원, 이벤트, 오디오, 소켓을 정리하고 iframe을 제거한 뒤 마을을 복원한다. 정적 파일 사전 다운로드와 런타임 사전 실행은 구분한다.
+고정 20 TPS는 `src/config.js` 하나에서 정합니다. GameKit `createLoop`가 논리 시간을 소유하고 `createDeadlineScheduler`가 다음 deadline에 깨웁니다. 시스템 시간 대신 완료 틱 번호와 `tickTime`을 써서 주민 AI를 진행합니다. 사람과 AI가 같은 월드 이동 함수를 사용합니다.
 
-브라우저 Dedicated Worker는 시뮬레이션/롤백, 메인 스레드는 렌더/UI/입력, Service Worker는 캐시/응답 처리, Cloudflare Worker 및 Durable Object는 서버 기능을 담당한다. iframe은 별도 CPU 스레드를 보장하지 않는다.
+GameKit 명령/이벤트 레인은 입력·손잡기·포털 요청·일시 중단 체크포인트를 전달합니다. Worker가 파티의 유일한 원본입니다. 메인 HUD는 파티 이벤트를 표시할 뿐이며, 포즈 패킷은 틱과 주민당 6개 숫자만 담습니다. 메인은 방문 콜백 안에서만 읽고 GameKit 표시 런타임에 복사합니다. 화면은 Worker 상태를 수정할 수 없습니다.
 
-## SAB와 GitHub Pages
+마을을 떠날 때 Worker에 일시 중단을 요청하고, Worker가 만든 중립 입력 체크포인트를 한 번 전달받습니다. Worker·렌더·입력 정리가 끝난 후 iframe을 붙입니다. 복귀할 때는 iframe을 제거하고 체크포인트로 새 마을 Worker를 만듭니다. 위치·파티는 유지하지만 키 눌림을 복원하지 않습니다. 체크포인트는 메모리 내 인계 데이터이고 저장·로그인·온라인 재접속 계약이 아닙니다.
 
-일반 Worker와 Transferable ArrayBuffer는 SAB의 격리 조건을 요구하지 않는다. SAB는 crossOriginIsolated 조건이 필요하며 최상위 문서, iframe, Worker, 리소스 정책을 함께 검증해야 한다. GitHub Pages는 임의 응답 헤더 직접 설정을 지원하지 않는 제약이 있다.
+## 렌더링 및 GameKit 고정
 
-후보 A: Service Worker로 COOP/COEP 응답 헤더 추가. 최초 등록/재로딩, 게임별 scope, 기존 PWA 캐시 통합 검증 필요.
-후보 B: Cloudflare 프록시로 실제 HTTP 헤더 설정. 요청 비용, 캐시, 경로, 독립 배포 호환 검증 필요.
-Transferable 통신은 기존 GameKit 지원 계약에 따라 별도 검증한다. SAB 미지원 시 무조건 우회하거나 메인 스레드로 전환하는 정책을 여기서 확정하지 않는다.
+[GameKit v0.69.6](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.6)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
 
-동일 origin의 localStorage/IndexedDB/Cache Storage 이름을 게임별로 분리한다. Service Worker scope 및 manifest id/start_url을 검증한다.
+기존 배경·픽셀 캐릭터·키·커서·포털의 표현을 아틀라스에 시작 시 준비합니다. Canvas2D는 텍스처 준비에만 쓰고, 실제 월드 프레임은 GameKit WebGL2의 단일 텍스처 배열에 제출합니다. 첫 플레이에 새 텍스처를 업로드하지 않습니다. `?debug=1`에서 HTML 루트의 `data-render-stats`로 틱·정점·드로우콜·프레임 텍스처 업로드를 확인할 수 있습니다. 성능 기준이 아니라 제출 구조의 진단입니다.
 
-## PoC 인수 기준
+## 호스팅
 
-| 사례 | 기대 결과 |
-| --- | --- |
-| 독립 및 iframe 실행 | 같은 게임 기능, 기존 진입 경로 유지 |
-| 격리 확인 | 부모/iframe/Worker의 실제 crossOriginIsolated 값 기록 |
-| SAB 왕복 | 실제 공유 메모리 읽기/쓰기 및 Atomics 확인 |
-| PWA 공존 | 캐시 업데이트 및 다른 게임 scope 침범 없음 |
-| 두 클라이언트 이동 | 같은 launchId와 파티, 게임 자체 매칭으로 동일 세션 |
-| 입장 실패/거절 | 무한 대기 및 강제 파티 해체 없음 |
-| 게임 종료/반복 전환 | 이전 Worker/렌더/오디오 종료, 자원 누적 확인 |
-| 모바일 | Android Chrome 및 iOS Safari 터치, 포커스, 백그라운드 복귀 |
-| 성능 비교 | 동일 시드/장면에서 독립 대비 iframe FPS, P95 프레임 시간, backlog, 메모리 기록 |
+GitHub Pages에서 기존 사이트를 사용합니다. 응답이 격리되고 SharedArrayBuffer를 지원할 때는 shared Worker, 그 외에는 transferable Worker입니다. Worker가 시작되지 않으면 오류와 다시 시도를 제공하며 메인 스레드 시뮬레이션으로 전환하지 않습니다. 동작을 위해 격리용 Service Worker를 등록하지 않습니다.
 
-측정 결과는 미실행 상태이며 성공을 가정하지 않는다. 실제 GameKit 모듈 및 기존 게임 코드와 대조 후 구현한다.
+소울모리 포털은 독립 공개 URL을 iframe으로 엽니다. 실제 세션 연동 후 검증해야 할 격리 조합·공용 origin 저장소·게임 PWA scope·Context 인증은 [Integration](integration.md)의 후속 범위입니다.
 
-## 참고 자료
+## 반복 검수
 
-- [MDN SharedArrayBuffer](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)
-- [MDN postMessage](https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage)
-- [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker)
-- [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)
-- [Cloudflare Durable Objects WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/)
+```sh
+npm ci
+npx playwright install chromium
+node tools/stage-pages.mjs /tmp/community-pages
+npm run check:play -- /tmp/community-pages
+BASE_SHA=<기준 커밋 SHA> npm run check:changed
+```
+
+검수 시나리오는 실제 버튼·입력·Worker 정리를 확인합니다. 브라우저는 외부 게임 페이지 대신 iframe 응답만 고정해서 정리/복귀를 검수합니다. 보존할 것: PC WASD와 blur 해제, 터치 한 번 누른 채 연속 조작/취소, 클릭·포털 닫기, 손잡기와 복귀, 두 번 연속 마을-게임 전환, Worker 오류와 재시도. HTTP 격리 헤더 서버에서 SAB도 실행합니다. 공개 브라우저의 외부 게임 접속과 실기기 GPU 지표는 이 검수와 별개입니다.

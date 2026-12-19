@@ -1,33 +1,201 @@
-import {createSimulationHost} from '../vendor/simulation-host.js';
-import {FramePacer} from '../vendor/simloop.js';
-import {createPeople} from './config.js';
-import {FRAME_BYTES,readFrame} from './frame.js';
-import {createRenderer} from './presentation/renderer.js';
-import {createInput} from './input.js';
-const $=id=>document.getElementById(id);
-const canvas=$('world'),renderer=createRenderer(canvas),pacer=new FramePacer({minHz:60});
-const people=createPeople();
-let host,input,frame,party=null,state='loading',lastInput='';
-function fail(error){console.error(error);$('hint').textContent='마을 실행 오류: '+error.message;}
-function updateParty(value){party=value;$('party').textContent=party===null?'혼자 · AI 주민 3명':'파티 2명 · AI 동료';$('action').textContent=party===null?'손잡기':'손 놓기';}
-function event(value){if(value.type==='party')updateParty(value.party);if(value.type==='portal'&&state==='village')$('portal').hidden=false;}
-function render(t){
-    if(state!=='village')return;
-    frame=requestAnimationFrame(render);if(!pacer.accept(t))return;
-    const {select,...command}=input.sample(),encoded=JSON.stringify(command);
-    if(encoded!==lastInput){host.send({type:'input',input:command});lastInput=encoded;}
-    if(select&&Number.isFinite(command.cx))host.send({type:'select',x:command.cx,y:command.cy});
-    host.readFrame(bytes=>{party=readFrame(bytes,people);});
-    renderer.draw(t,people,party);
+import { createSimulationHost } from '../vendor/simulation-host.js';
+import { FramePacer } from '../vendor/simloop.js';
+import { portals, residents } from './config.js';
+import { FRAME_BYTES } from './frame.js';
+import { createInput } from './input.js';
+import { createPoseView } from './presentation/poses.js';
+import { createRenderer } from './presentation/renderer.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('world');
+const uiHint = $('hint').textContent;
+const portalPanel = $('portal');
+const gamePanel = $('game');
+const debug = new URLSearchParams(location.search).has('debug');
+const shutdownTimeoutMs = 4500;
+
+// Only the active lifecycle object holds a host and renderer. A checkpoint is
+// opaque transit data between Worker instances, not a second world or save.
+let current = { phase: 'idle' };
+function setCurrent(next) {
+    current = next;
+    document.documentElement.dataset.scene = current.phase;
+    $('action').disabled = current.phase !== 'village';
+    $('retry').hidden = current.phase !== 'failed';
 }
-async function start(){
-    state='loading';
-    host=await createSimulationHost({runtimeModuleUrl:new URL('./simulation/runtime.js',import.meta.url),frameBytes:FRAME_BYTES,mode:crossOriginIsolated?'shared':'transfer',init:{party},onEvent:event,onError:fail});
-    document.documentElement.dataset.simulationMode=host.mode;
-    input=createInput(canvas,$('stick'));lastInput='';pacer.rebase();state='village';frame=requestAnimationFrame(render);
+function reflectParty(member) {
+    const count = residents.length - 1;
+    $('party').textContent = member === null ? `혼자 · AI 주민 ${count}명` : '파티 2명 · AI 동료';
+    $('action').textContent = member === null ? '손잡기' : '손 놓기';
 }
-$('action').onclick=()=>{if(state==='village')host.send({type:'toggle'});};
-$('cancel').onclick=()=>$('portal').hidden=true;
-$('enter').onclick=async()=>{if(state!=='village')return;state='loading';cancelAnimationFrame(frame);input.dispose();await host.close();$('portal').hidden=true;$('game').hidden=false;$('game').querySelector('iframe').src='https://byh-playground.github.io/bloom-soulmori/';state='game';};
-$('back').onclick=()=>{if(state!=='game')return;$('game').querySelector('iframe').removeAttribute('src');$('game').hidden=true;start().catch(fail);};
-start().catch(fail);
+function teardownVillage(scene) {
+    cancelAnimationFrame(scene.frame);
+    scene.input?.dispose();
+    scene.renderer?.dispose();
+}
+async function fail(scene, error) {
+    if (current !== scene) return;
+    console.error(error);
+    setCurrent({ phase: 'failed', checkpoint: scene.checkpoint });
+    portalPanel.hidden = true;
+    $('hint').textContent = '마을을 열지 못했어요. 다시 시도해 주세요.';
+    delete document.documentElement.dataset.simulationMode;
+    teardownVillage(scene);
+    await scene.host?.close();
+}
+function showPortal(scene, id) {
+    const portal = portals.find((item) => item.id === id && item.previewUrl);
+    if (!portal) return;
+    scene.portal = portal;
+    $('portalTitle').textContent = portal.name;
+    portalPanel.hidden = false;
+}
+function onVillageEvent(scene, event) {
+    if (current !== scene) return;
+    if (event.type === 'party') {
+        scene.member = event.member;
+        reflectParty(scene.member);
+    }
+    if (event.type === 'portal' && scene.phase === 'village') showPortal(scene, event.id);
+    if (event.type === 'suspended' && scene.phase === 'leaving')
+        scene.onSuspend?.(event.checkpoint);
+}
+function draw(scene, nowMs) {
+    if (current !== scene || scene.phase !== 'village') return;
+    scene.frame = requestAnimationFrame((time) => draw(scene, time));
+    if (!scene.pacer.accept(nowMs)) return;
+    try {
+        const { command, select } = scene.input.sample();
+        const previous = scene.lastInput;
+        if (
+            !previous ||
+            command.dx !== previous.dx ||
+            command.dy !== previous.dy ||
+            command.cx !== previous.cx ||
+            command.cy !== previous.cy
+        ) {
+            scene.host.send({ type: 'input', input: command });
+            scene.lastInput = command;
+        }
+        if (select && Number.isFinite(command.cx)) {
+            scene.host.send({ type: 'select', x: command.cx, y: command.cy });
+        }
+        scene.host.readFrame((bytes) => scene.poses.receive(bytes, nowMs));
+        if (scene.poses.tick >= 0) {
+            const view = scene.poses.frame(nowMs);
+            const player = debug ? view.sample(residents[0].id, 0) : null;
+            const stats = scene.renderer.draw(view, scene.member);
+            if (debug && stats)
+                document.documentElement.dataset.renderStats = JSON.stringify({
+                    tick: scene.poses.tick,
+                    player,
+                    ...stats,
+                });
+        }
+    } catch (error) {
+        void fail(scene, error);
+    }
+}
+async function startVillage(checkpoint) {
+    const scene = { phase: 'loading', checkpoint, member: null, frame: 0 };
+    setCurrent(scene);
+    $('hint').textContent = '마을 여는 중…';
+    try {
+        const host = await createSimulationHost({
+            runtimeModuleUrl: new URL('./simulation/runtime.js', import.meta.url),
+            frameBytes: FRAME_BYTES,
+            mode:
+                globalThis.crossOriginIsolated && typeof SharedArrayBuffer === 'function'
+                    ? 'shared'
+                    : 'transfer',
+            init: { checkpoint },
+            onEvent: (event) => onVillageEvent(scene, event),
+            onError: (error) => {
+                scene.cancelSuspend?.(error);
+                void fail(scene, error);
+            },
+        });
+        if (current !== scene) {
+            await host.close();
+            return;
+        }
+        scene.host = host;
+        scene.renderer = createRenderer(canvas);
+        scene.poses = createPoseView();
+        scene.pacer = new FramePacer({ minHz: 60 });
+        scene.input = createInput(canvas, $('stick'), {
+            onRelease() {
+                scene.lastInput = null;
+                if (scene.phase === 'village') host.send({ type: 'release' });
+            },
+        });
+        setCurrent(Object.assign(scene, { phase: 'village' }));
+        document.documentElement.dataset.simulationMode = host.mode;
+        $('hint').textContent = uiHint;
+        scene.frame = requestAnimationFrame((nowMs) => draw(scene, nowMs));
+    } catch (error) {
+        await fail(scene, error);
+    }
+}
+function stopAndExport(scene) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(
+            () => scene.cancelSuspend(new Error('Village suspend timed out')),
+            shutdownTimeoutMs,
+        );
+        const finish = (fn, value) => {
+            clearTimeout(timer);
+            scene.onSuspend = scene.cancelSuspend = null;
+            fn(value);
+        };
+        scene.onSuspend = (data) => finish(resolve, data);
+        scene.cancelSuspend = (error) => finish(reject, error);
+        if (!scene.host.send({ type: 'suspend' }))
+            scene.cancelSuspend(new Error('Village worker is closed'));
+    });
+}
+async function enterPortal() {
+    const scene = current;
+    if (scene.phase !== 'village' || !scene.portal) return;
+    const { portal } = scene;
+    setCurrent(Object.assign(scene, { phase: 'leaving' }));
+    portalPanel.hidden = true;
+    teardownVillage(scene);
+    try {
+        scene.checkpoint = await stopAndExport(scene);
+        await scene.host.close();
+        if (current !== scene) return;
+        delete document.documentElement.dataset.simulationMode;
+        const frame = document.createElement('iframe');
+        frame.title = portal.name;
+        frame.src = portal.previewUrl;
+        gamePanel.append(frame);
+        setCurrent({ phase: 'game', frame, checkpoint: scene.checkpoint });
+        gamePanel.hidden = false;
+    } catch (error) {
+        await fail(scene, error);
+    }
+}
+$('action').addEventListener('click', () => {
+    const scene = current;
+    if (scene.phase !== 'village') return;
+    scene.host.send({ type: 'party', attached: scene.member === null });
+});
+$('cancel').addEventListener('click', () => {
+    if (current.phase === 'village') current.portal = null;
+    portalPanel.hidden = true;
+});
+$('enter').addEventListener('click', () => {
+    void enterPortal();
+});
+$('back').addEventListener('click', () => {
+    const scene = current;
+    if (scene.phase !== 'game') return;
+    scene.frame.remove();
+    gamePanel.hidden = true;
+    void startVillage(scene.checkpoint);
+});
+$('retry').addEventListener('click', () => {
+    if (current.phase === 'failed') void startVillage(current.checkpoint);
+});
+void startVillage();

@@ -1,6 +1,41 @@
-export const W = 960, H = 540;
-export const names = ['나','Mori','Lumi','Pino'];
-export const colors = ['#83c9ff','#f6b66d','#d8a5ef','#a6db83'];
-export const tickHz = 20;
-export const portals = [{x:480,y:112,name:'소울모리',color:'#b8a2ff',enabled:true},{x:190,y:135,name:'쌀콩팡',color:'#f4cf82'},{x:770,y:135,name:'넘모리',color:'#80d6c9'},{x:190,y:425,name:'장기모리',color:'#f2a1a1'},{x:770,y:425,name:'핀모리',color:'#8fb9ff'}];
-export function createPeople(){return names.map((name,i)=>({name,color:colors[i],x:380+i*62,y:290+i%2*35,cx:400+i*62,cy:240,dx:0,dy:0}));}
+export const W = 960;
+export const H = 540;
+export const residents = [
+    { id: 'player', name: '나', color: '#83c9ff' },
+    { id: 'mori', name: 'Mori', color: '#f6b66d' },
+    { id: 'lumi', name: 'Lumi', color: '#d8a5ef' },
+    { id: 'pino', name: 'Pino', color: '#a6db83' },
+];
+export const directions = [
+    { action: 'up', key: 'W', arrow: 'ArrowUp', x: 0, y: -1 },
+    { action: 'left', key: 'A', arrow: 'ArrowLeft', x: -1, y: 0 },
+    { action: 'down', key: 'S', arrow: 'ArrowDown', x: 0, y: 1 },
+    { action: 'right', key: 'D', arrow: 'ArrowRight', x: 1, y: 0 },
+];
+export const village = {
+    tickRate: 20,
+    maxCatchupSteps: 3,
+    speedPxPerSecond: 125,
+    bounds: { left: 35, right: W - 35, top: 65, bottom: H - 35 },
+    selectionRadiusPx: 35,
+    selectionOffsetYPx: 20,
+    portalRadiusPx: 45,
+    followGapPx: 35,
+    stopRadiusPx: 8,
+    wander: { x: W / 2, y: 290, radiusXPx: 160, radiusYPx: 85, xMs: 3300, yMs: 4100 },
+    cursor: { xMs: 600, yMs: 700, radiusXPx: 45, radiusYPx: 20, liftPx: 45 },
+};
+export const portals = [
+    {
+        id: 'soulmori',
+        x: 480,
+        y: 112,
+        name: '소울모리',
+        color: '#b8a2ff',
+        previewUrl: 'https://byh-playground.github.io/bloom-soulmori/',
+    },
+    { id: 'rally-frontier', x: 190, y: 135, name: '쌀콩팡', color: '#f4cf82' },
+    { id: 'numori', x: 770, y: 135, name: '넘모리', color: '#80d6c9' },
+    { id: 'janggimori', x: 190, y: 425, name: '장기모리', color: '#f2a1a1' },
+    { id: 'pinmori', x: 770, y: 425, name: '핀모리', color: '#8fb9ff' },
+];

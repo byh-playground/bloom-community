@@ -1,0 +1,135 @@
+import { portals, residents, village } from '../config.js';
+
+const neutral = Object.freeze({ dx: 0, dy: 0 });
+const startPose = (_, i) => ({
+    x: 380 + i * 62,
+    y: 290 + (i % 2) * 35,
+    cx: 400 + i * 62,
+    cy: 240,
+    ...neutral,
+});
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const finitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y);
+
+export class VillageWorld {
+    #poses;
+    #party;
+    #selected;
+    #input = neutral;
+    #actions = [];
+    #tick;
+
+    constructor(checkpoint) {
+        this.#poses = (checkpoint?.poses ?? residents.map(startPose)).map((pose) => ({
+            ...pose,
+            ...neutral,
+        }));
+        this.#party = checkpoint?.party ?? null;
+        this.#selected = checkpoint?.selected ?? 1;
+        this.#tick = checkpoint?.tick ?? 0;
+    }
+
+    get tick() {
+        return this.#tick;
+    }
+    get party() {
+        return this.#party;
+    }
+    writeDisplay(write) {
+        write(this.#tick, this.#poses);
+    }
+
+    setInput(input) {
+        if (finitePoint(input?.dx, input?.dy)) this.#input = input;
+    }
+    releaseInput() {
+        this.#input = neutral;
+    }
+    select(x, y) {
+        if (finitePoint(x, y)) this.#actions.push({ x, y });
+    }
+    setParty(attached) {
+        this.#actions.push({ attached });
+    }
+    checkpoint() {
+        return {
+            tick: this.#tick,
+            party: this.#party,
+            selected: this.#selected,
+            poses: this.#poses.map((pose) => ({ ...pose, ...neutral })),
+        };
+    }
+
+    #stepActor(pose, command, distance) {
+        // AI and human move through this exact same input contract.
+        pose.dx = clamp(command.dx, -1, 1);
+        pose.dy = clamp(command.dy, -1, 1);
+        if (finitePoint(command.cx, command.cy)) {
+            pose.cx = command.cx;
+            pose.cy = command.cy;
+        }
+        const length = Math.max(1, Math.hypot(pose.dx, pose.dy));
+        const { left, right, top, bottom } = village.bounds;
+        pose.x = clamp(pose.x + (pose.dx / length) * distance, left, right);
+        pose.y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
+    }
+
+    #aiInput(index, timeMs) {
+        const pawn = this.#poses[index];
+        const [player] = this.#poses;
+        const { wander, cursor, followGapPx, stopRadiusPx } = village;
+        const follows = this.#party === index;
+        const x = follows
+            ? player.x + followGapPx
+            : wander.x + Math.sin(timeMs / wander.xMs + index * 2) * wander.radiusXPx;
+        const y = follows
+            ? player.y
+            : wander.y + Math.cos(timeMs / wander.yMs + index) * wander.radiusYPx;
+        const distance = Math.hypot(x - pawn.x, y - pawn.y);
+        return {
+            dx: distance > stopRadiusPx ? (x - pawn.x) / distance : 0,
+            dy: distance > stopRadiusPx ? (y - pawn.y) / distance : 0,
+            cx: pawn.x + Math.sin(timeMs / cursor.xMs + index) * cursor.radiusXPx,
+            cy: pawn.y - cursor.liftPx + Math.cos(timeMs / cursor.yMs + index) * cursor.radiusYPx,
+        };
+    }
+
+    #takeActions() {
+        const events = [];
+        for (const action of this.#actions.splice(0)) {
+            const before = this.#party;
+            if ('attached' in action) {
+                this.#party = action.attached ? (this.#party ?? this.#selected) : null;
+            } else {
+                const { x, y } = action;
+                const resident = this.#poses.findIndex(
+                    (pose, i) =>
+                        i > 0 &&
+                        Math.hypot(pose.x - x, pose.y - village.selectionOffsetYPx - y) <
+                            village.selectionRadiusPx,
+                );
+                if (resident > 0) {
+                    this.#selected = resident;
+                    this.#party ??= resident;
+                }
+                const portal = portals.find(
+                    (p) => p.previewUrl && Math.hypot(p.x - x, p.y - y) < village.portalRadiusPx,
+                );
+                if (portal) events.push({ type: 'portal', id: portal.id });
+            }
+            if (this.#party !== before) events.push({ type: 'party', member: this.#party });
+        }
+        return events;
+    }
+
+    advance(clock) {
+        const events = this.#takeActions();
+        const timeMs = clock.tickToMs(++this.#tick);
+        const distance = (village.speedPxPerSecond * clock.stepMs) / 1000;
+        const inputs = this.#poses.map((_, i) =>
+            i === 0 ? this.#input : this.#aiInput(i, timeMs),
+        );
+        this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));
+        return events;
+    }
+}

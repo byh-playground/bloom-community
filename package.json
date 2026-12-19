@@ -1,0 +1,19 @@
+{
+    "name": "bloom-community-tooling",
+    "private": true,
+    "scripts": {
+        "check:changed": "node tools/check-changed.mjs",
+        "check:play": "node qa/village.mjs"
+    },
+    "engines": {
+        "node": "^22.13.0 || >=24"
+    },
+    "devDependencies": {
+        "@eslint/js": "10.0.1",
+        "eslint": "10.15.0",
+        "eslint-plugin-html": "8.2.1",
+        "globals": "16.5.0",
+        "playwright": "1.63.0",
+        "prettier": "3.9.10"
+    }
+}

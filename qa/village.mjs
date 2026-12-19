@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { chromium } from 'playwright';
+
+const root = resolve(process.argv[2] ?? '.');
+const headers = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
+const source = (isolated) =>
+    createServer(async (request, response) => {
+        try {
+            let path = new URL(request.url, 'http://localhost').pathname;
+            if (path === '/') path = '/index.html';
+            const file = resolve(root, '.' + path);
+            if (!file.startsWith(root + sep)) throw new Error('not found');
+            if (isolated) {
+                response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+                response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+            }
+            response.setHeader(
+                'Content-Type',
+                headers[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream',
+            );
+            response.end(await readFile(file));
+        } catch {
+            response.writeHead(404).end();
+        }
+    });
+const servers = [source(false), source(true)];
+const addresses = await Promise.all(
+    servers.map(
+        (server) =>
+            new Promise((resolveAddress) =>
+                server.listen(0, '127.0.0.1', () =>
+                    resolveAddress('http://127.0.0.1:' + server.address().port + '/?debug=1'),
+                ),
+            ),
+    ),
+);
+const browser = await chromium.launch({
+    executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
+    args: ['--enable-unsafe-swiftshader'],
+});
+const readStats = (page) =>
+    page.evaluate(() =>
+        JSON.parse(globalThis.document.documentElement.dataset.renderStats ?? '{}'),
+    );
+const ready = (page, mode) =>
+    page.waitForFunction((selected) => {
+        const data = globalThis.document.documentElement.dataset;
+        return data.simulationMode === selected && JSON.parse(data.renderStats ?? '{}').tick >= 10;
+    }, mode);
+const changed = (page, { x = 0, y = 0, dx, dy }) =>
+    page.waitForFunction(
+        ({ x, y, dx, dy }) => {
+            const { player } = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats ?? '{}',
+            );
+            return (
+                player &&
+                player.x > x &&
+                player.y > y &&
+                (dx === undefined || player.dx === dx) &&
+                (dy === undefined || player.dy === dy)
+            );
+        },
+        { x, y, dx, dy },
+    );
+const preview = 'https://byh-playground.github.io/bloom-soulmori/';
+async function desktop(address, mode) {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const workers = [];
+    const errors = [];
+    p.on('worker', (worker) => workers.push(worker));
+    p.on('pageerror', (error) => errors.push(error.message));
+    // Only the other product's HTTP response is a fixture. Village buttons,
+    // worker lifetimes and iframe creation/destruction use their real paths.
+    await p.route(preview, (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            headers: {
+                'Cross-Origin-Embedder-Policy': 'require-corp',
+                'Cross-Origin-Resource-Policy': 'cross-origin',
+            },
+            body: '<!doctype html><title>Portal lifecycle fixture</title><p>Preview</p>',
+        }),
+    );
+    await p.goto(address);
+    await ready(p, mode);
+    assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
+    assert.equal(workers.length, 1);
+    const base = await readStats(p);
+    assert.equal(base.drawCalls, 1);
+    assert.equal(base.textureUploads, 0);
+    await p.keyboard.down('d');
+    await changed(p, { x: base.player.x + 15, dx: 1 });
+    await p.evaluate(() => globalThis.dispatchEvent(new Event('blur')));
+    await changed(p, { dx: 0, dy: 0 });
+    await p.keyboard.up('d');
+    const released = await readStats(p);
+    await p.waitForFunction(
+        (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 4,
+        released.tick,
+    );
+    assert.equal((await readStats(p)).player.x, released.player.x);
+    // Disabled portal, pointer drag over the active portal, and cancel.
+    await p.mouse.click(190, 135);
+    await p.mouse.move(480, 112);
+    await p.mouse.down();
+    await p.mouse.move(534, 145, { steps: 4 });
+    await p.mouse.up();
+    await p.waitForFunction(
+        (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 4,
+        released.tick,
+    );
+    assert.equal(await p.locator('#portal').isVisible(), false);
+    await p.mouse.click(480, 112);
+    await p.getByRole('heading', { name: '소울모리' }).waitFor();
+    await p.locator('#cancel').click();
+    assert.equal(await p.locator('#portal').isVisible(), false);
+    await p.locator('#action').dblclick();
+    await p.getByText('파티 2명 · AI 동료').waitFor({ timeout: 4000 });
+    for (let run = 0; run < 2; run++) {
+        const done = workers.at(-1).waitForEvent('close');
+        await p.mouse.click(480, 112);
+        await p.locator('#enter').click();
+        await done;
+        await p.locator('#game iframe').waitFor();
+        assert.equal(await p.locator('#game iframe').getAttribute('src'), preview);
+        assert.equal(p.workers().length, 0);
+        assert.equal(await p.locator('html').getAttribute('data-scene'), 'game');
+        await p.locator('#back').click();
+        await ready(p, mode);
+        await p.getByText('파티 2명 · AI 동료').waitFor();
+        assert.equal(await p.locator('iframe').count(), 0);
+        assert.equal(p.workers().length, 1);
+        assert.equal((await readStats(p)).player.x, released.player.x);
+    }
+    await p.locator('#action').click();
+    await p.getByText('혼자 · AI 주민 3명').waitFor();
+    assert.deepEqual(errors, []);
+    assert.equal(workers.length, 3);
+    console.log(
+        mode +
+            ': WASD/blur, portal rules/cancel, party, two transitions, one batch, 0 hot texture uploads',
+    );
+    await p.close();
+}
+async function touch(address) {
+    const p = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 1,
+    });
+    await p.goto(address);
+    await ready(p, 'transfer');
+    const cdp = await p.context().newCDPSession(p);
+    const box = await p.locator('#stick').boundingBox();
+    const point = { x: box.x + box.width / 2 + 34, y: box.y + box.height / 2, id: 1 };
+    const start = await readStats(p);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await changed(p, { x: start.player.x + 12, dx: 1 });
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ ...point, x: point.x - 34, y: point.y + 34 }],
+    });
+    await changed(p, { y: start.player.y + 12, dx: 0, dy: 1 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await changed(p, { dx: 0, dy: 0 });
+    assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
+    console.log('mobile: held joystick, turn without lifting, touch cancel');
+    await p.close();
+}
+async function startupFailure(address) {
+    const p = await browser.newPage();
+    await p.route('**/vendor/simulation-host-worker.js', (route) => route.abort());
+    await p.goto(address);
+    await p.locator('#retry').waitFor({ timeout: 9000 });
+    assert.equal(await p.locator('html').getAttribute('data-simulation-mode'), null);
+    await p.unroute('**/vendor/simulation-host-worker.js');
+    await p.locator('#retry').click();
+    await ready(p, 'transfer');
+    console.log('worker startup failure: visible retry and recovery, no inline fallback');
+    await p.close();
+}
+try {
+    await desktop(addresses[0], 'transfer');
+    await desktop(addresses[1], 'shared');
+    await touch(addresses[0]);
+    await startupFailure(addresses[0]);
+} finally {
+    await browser.close();
+    for (const server of servers) server.close();
+}

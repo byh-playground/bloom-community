@@ -1,17 +1,104 @@
-import {ActionState,createDOMInput} from '../vendor/input.js';
-import {W,H} from './config.js';
-export function createInput(canvas,stick){
-const actions=new ActionState();let joy=null;
-const keys={KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',ArrowUp:'up',ArrowLeft:'left',ArrowDown:'down',ArrowRight:'right'};
-let input;
-function bind(){input=createDOMInput({target:canvas,state:actions,keys,pointerButtons:{0:'click'},touchAction:'none',onGesture:()=>{},gestures:{tap:'select'}});}
-bind();
-const knob=stick.firstElementChild;
-function release(){joy=null;actions.releaseSource('joystick');knob.style.transform='';}
-stick.onpointerdown=e=>{if(joy!==null)return;joy=e.pointerId;stick.setPointerCapture(joy);move(e)};
-function move(e){if(e.pointerId!==joy)return;const r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.max(1,Math.hypot(x,y)),s=Math.min(38,l)/l;knob.style.transform='translate('+x*s+'px,'+y*s+'px)';for(const [k,v] of Object.entries({left:x<-12,right:x>12,up:y<-12,down:y>12}))actions.set(k,'joystick',v);}
-stick.onpointermove=move;stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=e=>{if(e.pointerId===joy)release()};const visibility=()=>{if(document.hidden)release()};window.addEventListener('blur',release);document.addEventListener('visibilitychange',visibility);
+import { ActionState, createDOMInput } from '../vendor/input.js';
+import { directions, H, W } from './config.js';
 
-const pointer={};
-return {sample(){const held=k=>actions.sample(k).held;const result={dx:Number(held('right'))-Number(held('left')),dy:Number(held('down'))-Number(held('up'))};if(input.sampleLatestPointerInto(pointer)){const r=canvas.getBoundingClientRect(),scale=Math.min(r.width/W,r.height/H);result.cx=(pointer.x-(r.width-W*scale)/2)/scale;result.cy=(pointer.y-(r.height-H*scale)/2)/scale;}result.select=actions.sample('select').pressed;actions.consume();return result;},dispose(){release();input.dispose();window.removeEventListener('blur',release);document.removeEventListener('visibilitychange',visibility);stick.onpointerdown=stick.onpointermove=stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=null;}};
+const bindings = Object.fromEntries(
+    directions.flatMap(({ action, key, arrow }) => [
+        ['Key' + key, action],
+        [arrow, action],
+    ]),
+);
+const joystick = { radiusPx: 38, deadZonePx: 12 };
+
+export function createInput(canvas, stick, { onRelease }) {
+    const actions = new ActionState();
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const knob = stick.firstElementChild;
+    const lastPointer = {};
+    let activePointer = null;
+
+    function releaseStick() {
+        const pointerId = activePointer;
+        activePointer = null;
+        if (pointerId !== null && stick.hasPointerCapture(pointerId))
+            stick.releasePointerCapture(pointerId);
+        actions.releaseSource('joystick');
+        knob.style.transform = '';
+    }
+    const input = createDOMInput({
+        target: canvas,
+        state: actions,
+        keys: bindings,
+        pointerButtons: { 0: 'pointer' },
+        touchAction: 'none',
+        gestures: { tap: 'select' },
+        onRelease({ reason }) {
+            // Canvas cancellation must not terminate an independent joystick pointer.
+            if (reason === 'pointercancel' || reason === 'lostpointercapture') return;
+            releaseStick();
+            actions.consume();
+            onRelease();
+        },
+    });
+    function move(event) {
+        if (event.pointerId !== activePointer) return;
+        const rect = stick.getBoundingClientRect();
+        const x = event.clientX - rect.left - rect.width / 2;
+        const y = event.clientY - rect.top - rect.height / 2;
+        const length = Math.hypot(x, y);
+        const scale = length > joystick.radiusPx ? joystick.radiusPx / length : 1;
+        knob.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
+        for (const direction of directions)
+            actions.set(
+                direction.action,
+                'joystick',
+                direction.x * x + direction.y * y > joystick.deadZonePx,
+            );
+    }
+    stick.addEventListener(
+        'pointerdown',
+        (event) => {
+            if (activePointer !== null || event.button !== 0) return;
+            activePointer = event.pointerId;
+            stick.setPointerCapture(activePointer);
+            move(event);
+        },
+        options,
+    );
+    stick.addEventListener('pointermove', move, options);
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        stick.addEventListener(
+            type,
+            (event) => {
+                if (event.pointerId === activePointer) releaseStick();
+            },
+            options,
+        );
+    }
+    return {
+        sample() {
+            const command = { dx: 0, dy: 0 };
+            for (const { action, x, y } of directions) {
+                if (!actions.sample(action).held) continue;
+                command.dx += x;
+                command.dy += y;
+            }
+            if (input.sampleLatestPointerInto(lastPointer)) {
+                const rect = canvas.getBoundingClientRect();
+                const scale = Math.min(rect.width / W, rect.height / H);
+                if (scale > 0) {
+                    command.cx = (lastPointer.x - (rect.width - W * scale) / 2) / scale;
+                    command.cy = (lastPointer.y - (rect.height - H * scale) / 2) / scale;
+                }
+            }
+            const select = actions.sample('select').pressed;
+            actions.consume();
+            return { command, select };
+        },
+        dispose() {
+            listeners.abort();
+            releaseStick();
+            input.dispose();
+        },
+    };
 }

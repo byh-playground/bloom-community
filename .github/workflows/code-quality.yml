@@ -1,0 +1,28 @@
+name: Code Quality
+
+on:
+    pull_request:
+        branches: [main]
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: '26'
+                  check-latest: true
+                  cache: npm
+            - name: Install pinned dev tools
+              run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Check changed source
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: npm run check:changed
