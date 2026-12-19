@@ -1,0 +1,35 @@
+{
+    "version": "0.69.6",
+    "tag": "v0.69.6",
+    "distCommit": "f5285872ac89690220f70cba99da9f1965a7cab1",
+    "modules": [
+        {
+            "file": "deterministic.js",
+            "sha256": "fa267aa2732e6cad497d642e4fbe651441aca281c288df02ef517b7bae264e5b"
+        },
+        {
+            "file": "input.js",
+            "sha256": "53bbd42847f98041c2a1ca5ca07f943a46b7a08d854df4c87eef6875d24f3eaa"
+        },
+        {
+            "file": "interpolation.js",
+            "sha256": "a84598c3af4dcf6452e101cf182f989ecedd65ee0c311c9ec103ea0b6da17e7f"
+        },
+        {
+            "file": "rendering.js",
+            "sha256": "8a3e7e614f6be4206d15a4b04e0557f3625ef7f2e28d303087bb9fe71bb76066"
+        },
+        {
+            "file": "simloop.js",
+            "sha256": "23cfcb095301015c6237a753bedebb24fbba159dcda258b11ec3f0b88258e285"
+        },
+        {
+            "file": "simulation-host-worker.js",
+            "sha256": "3c02962c933f83d21c74cb93a35757b6e3c1b9f2da65604569458e2ce60668d3"
+        },
+        {
+            "file": "simulation-host.js",
+            "sha256": "3612e936976a9e49d3efefca4659e1fb22c4c558e23b6ccc4004c59f67b23f1b"
+        }
+    ]
+}

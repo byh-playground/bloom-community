@@ -1,16 +1,29 @@
-import { names } from './config.js';
-const fields = ['x','y','cx','cy','dx','dy'];
-export const FRAME_BYTES = 4 + names.length * fields.length * 4;
-export function writeFrame(bytes, people, party) {
-    const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    view.setInt32(0,party ?? -1,true);
-    let offset=4;
-    for(const p of people) for(const k of fields){view.setFloat32(offset,p[k],true);offset+=4;}
+import { residents } from './config.js';
+
+const channels = ['x', 'y', 'cx', 'cy', 'dx', 'dy'];
+const wordBytes = Float32Array.BYTES_PER_ELEMENT;
+export const FRAME_BYTES = wordBytes * (1 + residents.length * channels.length);
+
+export function writeFrame(bytes, tick, poses) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    view.setUint32(0, tick, true);
+    let offset = wordBytes;
+    for (const pose of poses) {
+        for (const key of channels) {
+            view.setFloat32(offset, pose[key], true);
+            offset += wordBytes;
+        }
+    }
 }
-export function readFrame(bytes,people){
-    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-    let offset=4;
-    for(const p of people) for(const k of fields){p[k]=view.getFloat32(offset,true);offset+=4;}
-    const party=view.getInt32(0,true);
-    return party<0?null:party;
+
+export function readFrame(bytes, poses) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let offset = wordBytes;
+    for (const pose of poses) {
+        for (const key of channels) {
+            pose[key] = view.getFloat32(offset, true);
+            offset += wordBytes;
+        }
+    }
+    return view.getUint32(0, true);
 }

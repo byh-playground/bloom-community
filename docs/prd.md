@@ -20,7 +20,7 @@ Multiplayer First, Unified Rules, Seamless AI, Shared Input, Connected World, So
 
 ## 초기 범위
 
-마을, 공유 입력, 손잡기, 파티, 포털, 게임 진입/복귀. 첫 연동 후보는 쌀콩팡(rally-frontier). 공통 경제, 영속 친구/업적, 범용 UI 생성기, 중앙 게임 매칭은 초기 범위 밖이다.
+마을, 공유 입력, 손잡기, 파티, 포털, 게임 진입/복귀. 첫 실제 연동 대상은 소울모리(bloom-soulmori). 공통 경제, 영속 친구/업적, 범용 UI 생성기, 중앙 게임 매칭은 초기 범위 밖이다.
 
 ## 인수 사례
 
