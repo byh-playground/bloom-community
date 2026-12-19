@@ -11,6 +11,8 @@ class ResidentPose extends RenderObject {
         cy: this.LINEAR,
         dx: this.STEP,
         dy: this.STEP,
+        fx: this.STEP,
+        fy: this.STEP,
     };
 }
 export function createPoseView() {

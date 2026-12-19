@@ -1,6 +1,6 @@
 import { residents } from './config.js';
 
-const channels = ['x', 'y', 'cx', 'cy', 'dx', 'dy'];
+const channels = ['x', 'y', 'cx', 'cy', 'dx', 'dy', 'fx', 'fy'];
 const wordBytes = Float32Array.BYTES_PER_ELEMENT;
 export const FRAME_BYTES = wordBytes * (1 + residents.length * channels.length);
 

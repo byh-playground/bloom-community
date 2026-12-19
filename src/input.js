@@ -1,5 +1,5 @@
 import { ActionState, createDOMInput } from '../vendor/input.js';
-import { directions, H, W } from './config.js';
+import { directions } from './config.js';
 
 const bindings = Object.fromEntries(
     directions.flatMap(({ action, key, arrow }) => [
@@ -9,7 +9,7 @@ const bindings = Object.fromEntries(
 );
 const joystick = { radiusPx: 38, deadZonePx: 12 };
 
-export function createInput(canvas, stick, { onRelease }) {
+export function createInput(canvas, stick, { onRelease, worldPoint }) {
     const actions = new ActionState();
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
@@ -84,12 +84,9 @@ export function createInput(canvas, stick, { onRelease }) {
                 command.dy += y;
             }
             if (input.sampleLatestPointerInto(lastPointer)) {
-                const rect = canvas.getBoundingClientRect();
-                const scale = Math.min(rect.width / W, rect.height / H);
-                if (scale > 0) {
-                    command.cx = (lastPointer.x - (rect.width - W * scale) / 2) / scale;
-                    command.cy = (lastPointer.y - (rect.height - H * scale) / 2) / scale;
-                }
+                const point = worldPoint(lastPointer.x, lastPointer.y);
+                command.cx = point.x;
+                command.cy = point.y;
             }
             const select = actions.sample('select').pressed;
             actions.consume();

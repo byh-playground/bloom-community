@@ -4,6 +4,14 @@
     "distCommit": "f5285872ac89690220f70cba99da9f1965a7cab1",
     "modules": [
         {
+            "file": "audio.js",
+            "sha256": "26fc20f2e7536efadb11f43fb03edd68d638781668576eab28da84403f2b12e6"
+        },
+        {
+            "file": "camera.js",
+            "sha256": "99c1be43b6a38945028d029a5ecc594f7ff6dfc71075305264930748cafe88b6"
+        },
+        {
             "file": "deterministic.js",
             "sha256": "fa267aa2732e6cad497d642e4fbe651441aca281c288df02ef517b7bae264e5b"
         },

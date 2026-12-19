@@ -1,12 +1,14 @@
 import { portals, residents, village } from '../config.js';
 
 const neutral = Object.freeze({ dx: 0, dy: 0 });
-const startPose = (_, i) => ({
-    x: 380 + i * 62,
-    y: 290 + (i % 2) * 35,
-    cx: 400 + i * 62,
-    cy: 240,
+const startPose = ({ start: [x, y] }) => ({
+    x,
+    y,
+    cx: x + 26,
+    cy: y - 41,
     ...neutral,
+    fx: 0,
+    fy: -1,
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y);
@@ -69,6 +71,10 @@ export class VillageWorld {
             pose.cy = command.cy;
         }
         const length = Math.max(1, Math.hypot(pose.dx, pose.dy));
+        if (pose.dx || pose.dy) {
+            pose.fx = pose.dx / length;
+            pose.fy = pose.dy / length;
+        }
         const { left, right, top, bottom } = village.bounds;
         pose.x = clamp(pose.x + (pose.dx / length) * distance, left, right);
         pose.y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
@@ -80,10 +86,10 @@ export class VillageWorld {
         const { wander, cursor, followGapPx, stopRadiusPx } = village;
         const follows = this.#party === index;
         const x = follows
-            ? player.x + followGapPx
+            ? player.x - player.fy * followGapPx
             : wander.x + Math.sin(timeMs / wander.xMs + index * 2) * wander.radiusXPx;
         const y = follows
-            ? player.y
+            ? player.y + player.fx * followGapPx
             : wander.y + Math.cos(timeMs / wander.yMs + index) * wander.radiusYPx;
         const distance = Math.hypot(x - pawn.x, y - pawn.y);
         return {
@@ -130,6 +136,17 @@ export class VillageWorld {
             i === 0 ? this.#input : this.#aiInput(i, timeMs),
         );
         this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));
+        if (this.#party !== null) {
+            const [player] = this.#poses;
+            const mate = this.#poses[this.#party];
+            if (
+                Math.hypot(mate.x - player.x, mate.y - player.y) <=
+                village.followGapPx + village.stopRadiusPx
+            ) {
+                mate.fx = player.fx;
+                mate.fy = player.fy;
+            }
+        }
         return events;
     }
 }
