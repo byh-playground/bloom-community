@@ -1,6 +1,7 @@
 import { createSimulationHost } from '../vendor/simulation-host.js';
 import { FramePacer } from '../vendor/simloop.js';
 import { portals, residents } from './config.js';
+import { communityEntry, hostCommunityGame } from './integration/bridge.js';
 import { FRAME_BYTES } from './frame.js';
 import { createInput } from './input.js';
 import { createPoseView } from './presentation/poses.js';
@@ -187,12 +188,7 @@ async function enterPortal() {
         await scene.host.close();
         if (current !== scene) return;
         delete document.documentElement.dataset.simulationMode;
-        const frame = document.createElement('iframe');
-        frame.title = portal.name;
-        frame.src = portal.previewUrl;
-        gamePanel.append(frame);
-        setCurrent({ phase: 'game', frame, checkpoint: scene.checkpoint });
-        gamePanel.hidden = false;
+        openGame(portal, scene.checkpoint);
     } catch (error) {
         await fail(scene, error);
     }
@@ -209,12 +205,46 @@ $('cancel').addEventListener('click', () => {
 $('enter').addEventListener('click', () => {
     void enterPortal();
 });
-$('back').addEventListener('click', () => {
-    const scene = current;
-    if (scene.phase !== 'game') return;
+function restoreVillage(scene) {
+    if (current !== scene || scene.phase !== 'game') return;
+    scene.bridge?.close();
     scene.frame.remove();
     gamePanel.hidden = true;
     void startVillage(scene.checkpoint);
+}
+function openGame(portal, checkpoint) {
+    const frame = document.createElement('iframe');
+    frame.title = portal.name;
+    const scene = { phase: 'game', frame, checkpoint };
+    setCurrent(scene);
+    gamePanel.hidden = false;
+    const panel = $('game-connection');
+    scene.bridge = hostCommunityGame({
+        frame,
+        origin: new URL(portal.previewUrl).origin,
+        onState(state) {
+            if (current !== scene) return;
+            gamePanel.dataset.bridge = state;
+            const ready = state === 'ready';
+            panel.hidden = ready;
+            frame.inert = !ready;
+            $('game-status').textContent =
+                state === 'failed' ? '소울모리에 연결하지 못했어요.' : '소울모리 여는 중…';
+            $('game-retry').hidden = state !== 'failed';
+        },
+        onReturn: () => restoreVillage(scene),
+    });
+    frame.src = communityEntry(portal.previewUrl);
+    gamePanel.append(frame);
+    $('game-retry').onclick = () => {
+        if (current !== scene) return;
+        scene.bridge.close();
+        frame.remove();
+        openGame(portal, checkpoint);
+    };
+}
+$('back').addEventListener('click', () => {
+    restoreVillage(current);
 });
 $('retry').addEventListener('click', () => {
     if (current.phase === 'failed') void startVillage(current.checkpoint);

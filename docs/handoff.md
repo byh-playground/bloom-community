@@ -4,7 +4,9 @@
 
 이 문서 아래의 최초 인수인계는 변경 전 배경 기록입니다. 현재 브랜치에서 GameKit v0.69.6 고정, Worker 고정 틱·deadline, 파티 SSOT와 체크포인트 인계, 포즈 보간, WebGL2 아틀라스 배치, 변경 파일 lint 및 Pages 스테이징을 구현했습니다. 실행 계약과 반복 검수 명령은 [Runtime](runtime.md)이 원본입니다.
 
-다음 작업은 Community 온라인 정체성·파티와 소울모리 Context 연동 PoC입니다. 소울모리 독립 미리보기와 실제 세션 연동을 구분합니다. 핀모리와 장기모리는 이번 변경에 포함하지 않았습니다.
+공개 광장 기준은 [PR #4 병합본](https://github.com/byh-playground/bloom-community/commit/b429a4ce09feb3b412595fb24f4d1214cdd10b8c)과 [Pages 배포](https://github.com/byh-playground/bloom-community/actions/runs/50435030628)입니다. 이 기준에서 모바일 전체 화면과 손잡기 연출을 유지합니다.
+
+소울모리 단독 연습 왕복과 v1 SDK 계약은 [Integration](integration.md), 실제 두 앱의 검수는 [Runtime](runtime.md)을 봅니다. 다음 단계에서 온라인 정체성·파티를 붙이더라도 마을이 방을 배정하지 않습니다. 같은 티어가 원래 한 방에 모일 수 있으므로, 첫 채널에 한 좌석만 남긴 상태에서 파티 컨텍스트 유무를 대조 검수합니다. 핀모리와 장기모리는 이번 작업에 포함하지 않았습니다.
 
 ## 기준 및 목표
 
