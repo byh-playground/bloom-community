@@ -96,7 +96,8 @@ async function desktop(address, mode) {
     assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
     assert.equal(workers.length, 1);
     const base = await readStats(p);
-    assert.equal(base.drawCalls, 1);
+    assert.equal(base.drawCalls, 3); // scenery/links → all residents in one indexed draw → HUD/shade
+    assert.equal(base.mascotInstances, 4);
     assert.equal(base.textureUploads, 0);
     await p.keyboard.down('d');
     await changed(p, { x: base.player.x + 15, dx: 1 });
@@ -168,7 +169,7 @@ async function desktop(address, mode) {
     assert.equal(workers.length, 3);
     console.log(
         mode +
-            ': WASD/blur, portal rules/cancel, party, two transitions, one batch, 0 hot texture uploads',
+            ': WASD/blur, portal rules/cancel, party, two transitions, 3 draws incl. 1 resident batch, 0 hot texture uploads',
     );
     await p.close();
 }

@@ -1,7 +1,8 @@
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
 import { directions, portals } from '../config.js';
-import { bakeVillage, cursorSize, portalSize, residentLabelSize, spriteSize } from './art.js';
-import { avatarHand } from './avatar-art.js';
+import { bakeVillage, cursorSize, portalSize, residentLabelSize } from './art.js';
+import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
+import { createMascotPass } from './mascot-pass.js';
 import { createLocomotion } from './locomotion.js';
 
 function connector(c, x, y, toX, toY, color, dashed = false) {
@@ -19,10 +20,11 @@ function sprite(c, region, x, y, size) {
 
 export function createRenderer(canvas, residents) {
     const device = new WebGLDevice(canvas);
-    let c, art;
+    let c, art, mascots;
     try {
         c = new VectorContext(device);
         art = bakeVillage(device.textureAtlas, residents);
+        mascots = createMascotPass(device, residents.length);
     } catch (error) {
         c?.dispose();
         device.dispose();
@@ -30,6 +32,7 @@ export function createRenderer(canvas, residents) {
     }
     const byId = new Map(residents.map(({ id }, i) => [id, i]));
     const characters = [];
+    const shapes = residents.map(({ avatar }) => sculptAvatar(avatar));
     const gait = createLocomotion();
     let disposed = false;
     let lastParty = null;
@@ -54,7 +57,9 @@ export function createRenderer(canvas, residents) {
         frame.forEach((pose, id) => {
             const index = byId.get(id);
             if (index === undefined) return;
-            characters.push({ pose, index, motion: gait.sample(id, pose, elapsedMs) });
+            const motion = gait.sample(id, pose, elapsedMs);
+            const shape = shapes[index];
+            characters.push({ pose, index, motion, shape, swing: residentPose(shape, motion) });
         });
         const localEntry = characters.find(({ index }) => index === 0);
         if (party !== lastParty) {
@@ -67,19 +72,12 @@ export function createRenderer(canvas, residents) {
                 const local = localEntry.pose;
                 const mate = mateEntry.pose;
                 const side = mate.x >= local.x ? 1 : -1;
-                const socket = (entry, hand) =>
-                    avatarHand(
-                        residents[entry.index].avatar,
-                        entry.motion.facing,
-                        entry.motion.frame,
-                        hand,
-                    );
-                const from = socket(localEntry, side);
-                const to = socket(mateEntry, -side);
-                const ax = Math.round(local.x - spriteSize.originX) + from.x;
-                const ay = Math.round(local.y - spriteSize.originY) + from.y;
-                const bx = Math.round(mate.x - spriteSize.originX) + to.x;
-                const by = Math.round(mate.y - spriteSize.originY) + to.y;
+                const from = handSocket(localEntry.swing, side);
+                const to = handSocket(mateEntry.swing, -side);
+                const ax = local.x + from.x;
+                const ay = local.y + from.y;
+                const bx = mate.x + to.x;
+                const by = mate.y + to.y;
                 connector(
                     c,
                     ax,
@@ -108,11 +106,13 @@ export function createRenderer(canvas, residents) {
             }
         }
         characters.sort((left, right) => left.pose.y - right.pose.y);
-        for (const { pose, index, motion } of characters) {
-            const { x, y, cx, cy, dx, dy } = pose;
+        // Grounded input badges belong below all resident bodies. Since they start
+        // below their owner's feet, they never obscure an avatar in the foreground.
+        for (const {
+            pose: { x, y, dx, dy },
+            index,
+        } of characters) {
             const visual = art.people[index];
-            sprite(c, visual.bodies[motion.facing][motion.frame + 1], x, y, spriteSize);
-            sprite(c, visual.label, x, y, residentLabelSize);
             directions.forEach((direction, j) => {
                 const active = direction.x * dx + direction.y * dy > 0;
                 c.drawRegion(
@@ -121,6 +121,14 @@ export function createRenderer(canvas, residents) {
                     Math.round(y + 12),
                 );
             });
+        }
+        c.flush();
+        mascots.draw(characters, c.getTransform(), canvas.width, canvas.height);
+        const visibleResidents = characters.length;
+        for (const { pose, index } of characters) {
+            const { x, y, cx, cy } = pose;
+            const visual = art.people[index];
+            sprite(c, visual.label, x, y, residentLabelSize);
             c.globalAlpha = index === 0 ? 0.9 : 0.47;
             connector(c, x, y - 28, cx + 3, cy - 1, residents[index].color, true);
             c.globalAlpha = index === 0 ? 1 : 0.78;
@@ -133,6 +141,7 @@ export function createRenderer(canvas, residents) {
         return {
             drawCalls: stats.drawCalls,
             vertices: stats.vertices,
+            mascotInstances: visibleResidents,
             textureUploads: stats.textureUploads,
             avatarPose: localEntry && {
                 facing: localEntry.motion.facing,
@@ -146,6 +155,7 @@ export function createRenderer(canvas, residents) {
         dispose() {
             if (disposed) return;
             disposed = true;
+            mascots.dispose();
             c.dispose();
             device.dispose();
         },

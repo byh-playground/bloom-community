@@ -1,5 +1,5 @@
 // These three slots are fixed art IDs (not positions in a shuffled array).
-// All current hats and torso overlays share the resident rig; none covers the hand sockets.
+// They address silhouette family, contour and proportions on the shared one-body rig.
 export const AVATAR_CATALOG = Object.freeze(
     Array.from({ length: 192 }, (_, i) => {
         const body = Math.floor(i / 32);
@@ -17,7 +17,7 @@ export const AVATAR_CATALOG = Object.freeze(
 const byId = new Map(AVATAR_CATALOG.map((a) => [a.id, a]));
 export const getAvatar = (id) => byId.get(id);
 
-// Favor the broad outline before the clothing cut. Colors never break shape ties.
+// Favor the broad outline before fine proportions. Colors never break shape ties.
 const distance = (a, b) =>
     5 * (a.body !== b.body) + 3 * (a.head !== b.head) + 2 * (a.outfit !== b.outfit);
 

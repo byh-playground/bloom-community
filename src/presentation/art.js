@@ -1,9 +1,7 @@
 import { SeededPRNG } from '../../vendor/deterministic.js';
 import { directions, H, portals, W } from '../config.js';
-import { avatarCell, paintAvatar, walkFrames } from './avatar-art.js';
 
 export const ART_SEED = 42;
-export const spriteSize = avatarCell;
 export const residentLabelSize = { width: 76, height: 20, originX: 38, originY: 71 };
 export const cursorSize = { width: 60, height: 24, originX: 0, originY: 5 };
 export const portalSize = { width: 164, height: 186, originX: 82, originY: 93 };
@@ -326,16 +324,6 @@ export function bakeVillage(atlas, residents) {
     );
     const pulse = image(atlas, portalSize.width, portalSize.height, portalPulse, 'linear');
     const people = residents.map((resident) => ({
-        bodies: Object.fromEntries(
-            ['up', 'down', 'left', 'right'].map((facing) => [
-                facing,
-                Array.from({ length: walkFrames + 1 }, (_, index) =>
-                    image(atlas, spriteSize.width, spriteSize.height, (c) =>
-                        paintAvatar(c, resident.avatar, facing, index - 1),
-                    ),
-                ),
-            ]),
-        ),
         label: image(atlas, residentLabelSize.width, residentLabelSize.height, (c) =>
             label(c, resident.name, residentLabelSize.originX, 14, resident.color),
         ),
