@@ -1,6 +1,6 @@
 import { createSimulationHost } from '../vendor/simulation-host.js';
 import { FramePacer } from '../vendor/simloop.js';
-import { portals, residents } from './config.js';
+import { portals, residents, village } from './config.js';
 import { communityEntry, hostCommunityGame } from './integration/bridge.js';
 import { FRAME_BYTES } from './frame.js';
 import { createInput } from './input.js';
@@ -68,6 +68,8 @@ function onVillageEvent(scene, event) {
         reflectParty(scene.member);
     }
     if (event.type === 'portal' && scene.phase === 'village') showPortal(scene, event.id);
+    if (event.type === 'touch-interaction' && scene.phase === 'village')
+        scene.touchRing = { x: event.x, y: event.y, startedAtMs: performance.now() };
     if (event.type === 'suspended' && scene.phase === 'leaving')
         scene.onSuspend?.(event.checkpoint);
 }
@@ -76,7 +78,7 @@ function draw(scene, nowMs) {
     scene.frame = requestAnimationFrame((time) => draw(scene, time));
     if (!scene.pacer.accept(nowMs)) return;
     try {
-        const { command, select } = scene.input.sample();
+        const { command, pointerType, selections } = scene.input.sample();
         const previous = scene.lastInput;
         if (
             !previous ||
@@ -88,16 +90,18 @@ function draw(scene, nowMs) {
             scene.host.send({ type: 'input', input: command });
             scene.lastInput = command;
         }
-        if (select && Number.isFinite(command.cx)) {
-            scene.host.send({ type: 'select', x: command.cx, y: command.cy });
-        }
+        for (const selection of selections) scene.host.send({ type: 'select', ...selection });
         scene.host.readFrame((bytes) => scene.poses.receive(bytes, nowMs));
         if (scene.poses.tick >= 0) {
             const view = scene.poses.frame(nowMs);
             const player = view.sample(residents[0].id, 0);
             if (!player) return;
             scene.camera.follow(player, nowMs);
-            const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport);
+            const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport, {
+                pointerType,
+                touchRing: scene.touchRing,
+                nowMs,
+            });
             if (debug && stats) {
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
@@ -105,6 +109,10 @@ function draw(scene, nowMs) {
                     avatars: residentAppearance.map(({ avatar }) => avatar.id),
                     player,
                     portal: scene.camera.project(portals[0].x, portals[0].y),
+                    residents: residents.slice(1).map(({ id }) => {
+                        const pose = view.sample(id, 0);
+                        return scene.camera.project(pose.x, pose.y - village.selectionOffsetYPx);
+                    }),
                     elsewhere: scene.camera.project(portals[1].x, portals[1].y),
                     teammate:
                         scene.member === null ? null : view.sample(residents[scene.member].id, 0),
@@ -152,6 +160,7 @@ async function startVillage(checkpoint) {
             worldPoint: scene.camera.worldPoint,
             onRelease() {
                 scene.lastInput = null;
+                scene.touchRing = null;
                 if (scene.phase === 'village') host.send({ type: 'release' });
             },
         });

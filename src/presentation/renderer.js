@@ -18,6 +18,29 @@ function sprite(c, region, x, y, size) {
     c.drawRegion(region, Math.round(x - size.originX), Math.round(y - size.originY));
 }
 
+const touchRingStyle = { durationMs: 500, radiusPx: 12, widthPx: 3 };
+
+function drawTouchRing(c, touchRing, nowMs, color, calm) {
+    if (!touchRing) return false;
+    const ageMs = Math.max(0, nowMs - touchRing.startedAtMs);
+    if (ageMs >= touchRingStyle.durationMs) return false;
+    const progress = ageMs / touchRingStyle.durationMs;
+    c.globalAlpha = 1 - progress;
+    c.strokeStyle = color;
+    c.lineWidth = touchRingStyle.widthPx;
+    c.setLineDash([]);
+    c.beginPath();
+    c.ellipse(
+        touchRing.x,
+        touchRing.y,
+        touchRingStyle.radiusPx * (calm ? 1 : 1 + progress),
+        touchRingStyle.radiusPx * (calm ? 1 : 1 + progress),
+    );
+    c.stroke();
+    c.globalAlpha = 1;
+    return true;
+}
+
 export function createRenderer(canvas, residents) {
     const device = new WebGLDevice(canvas);
     let c, art, mascots;
@@ -39,7 +62,7 @@ export function createRenderer(canvas, residents) {
     let joinedAtMs = -Infinity;
     const calm = globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function draw(frame, party, camera) {
+    function draw(frame, party, camera, { pointerType, touchRing, nowMs }) {
         if (disposed) return null;
         const elapsedMs = frame.timeMs;
         if (!c.beginFrame({ clearColor: [0.08, 0.14, 0.17, 1] })) return null;
@@ -129,16 +152,19 @@ export function createRenderer(canvas, residents) {
             const { x, y, cx, cy } = pose;
             const visual = art.people[index];
             sprite(c, visual.label, x, y, residentLabelSize);
+            if (index === 0 && pointerType === 'touch') continue;
             c.globalAlpha = index === 0 ? 0.9 : 0.47;
             connector(c, x, y - 28, cx + 3, cy - 1, residents[index].color, true);
             c.globalAlpha = index === 0 ? 1 : 0.78;
             sprite(c, visual.cursors[Number(Math.hypot(cx - x, cy - y) > 83)], cx, cy, cursorSize);
             c.globalAlpha = 1;
         }
+        const touchRingVisible = drawTouchRing(c, touchRing, nowMs, residents[0].color, calm);
         characters.length = 0;
         c.drawRegion(art.shade, 0, 0);
         const stats = c.endFrame();
         return {
+            localPointer: pointerType !== 'touch' ? 'cursor' : touchRingVisible ? 'tap' : 'hidden',
             drawCalls: stats.drawCalls,
             vertices: stats.vertices,
             mascotInstances: visibleResidents,

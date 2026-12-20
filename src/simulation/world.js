@@ -47,8 +47,8 @@ export class VillageWorld {
     releaseInput() {
         this.#input = neutral;
     }
-    select(x, y) {
-        if (finitePoint(x, y)) this.#actions.push({ x, y });
+    select(x, y, pointerType) {
+        if (finitePoint(x, y)) this.#actions.push({ x, y, pointerType });
     }
     setParty(attached) {
         this.#actions.push({ attached });
@@ -122,6 +122,8 @@ export class VillageWorld {
                     (p) => p.previewUrl && Math.hypot(p.x - x, p.y - y) < village.portalRadiusPx,
                 );
                 if (portal) events.push({ type: 'portal', id: portal.id });
+                if (action.pointerType === 'touch' && (resident > 0 || portal))
+                    events.push({ type: 'touch-interaction', x, y });
             }
             if (this.#party !== before) events.push({ type: 'party', member: this.#party });
         }

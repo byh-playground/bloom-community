@@ -98,6 +98,7 @@ async function desktop(address, mode) {
     const base = await readStats(p);
     assert.equal(base.drawCalls, 3); // scenery/links → all residents in one indexed draw → HUD/shade
     assert.equal(base.mascotInstances, 4);
+    assert.equal(base.localPointer, 'cursor');
     assert.equal(base.textureUploads, 0);
     await p.keyboard.down('d');
     await changed(p, { x: base.player.x + 15, dx: 1 });
@@ -186,6 +187,15 @@ async function touch(address) {
     const box = await p.locator('#stick').boundingBox();
     const point = { x: box.x + box.width / 2 + 34, y: box.y + box.height / 2, id: 1 };
     const start = await readStats(p);
+    assert.equal(start.localPointer, 'hidden');
+    const pointerState = (state) =>
+        p.waitForFunction(
+            (expected) =>
+                JSON.parse(globalThis.document.documentElement.dataset.renderStats).localPointer ===
+                expected,
+            state,
+            { timeout: 2000 },
+        );
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await changed(p, { x: start.player.x + 12, dx: 1 });
     await cdp.send('Input.dispatchTouchEvent', {
@@ -196,10 +206,37 @@ async function touch(address) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await changed(p, { dx: 0, dy: 0 });
     assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
-    const { portal } = await readStats(p);
+    const { portal, residents } = await readStats(p);
+    assert.equal((await readStats(p)).localPointer, 'hidden');
+    await p.touchscreen.tap(45, 140); // Empty plaza, not an interaction target.
+    await p.waitForTimeout(120);
+    assert.equal((await readStats(p)).localPointer, 'hidden');
+    await p.mouse.move(95, 130);
+    await pointerState('cursor');
+    const dragStart = { x: portal.x, y: portal.y, id: 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [dragStart] });
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ ...dragStart, x: dragStart.x - 48 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await pointerState('hidden');
+    assert.equal(await p.locator('#portal').isVisible(), false);
+    const resident = residents.find(({ x, y }) => x > 30 && x < 355 && y > 100 && y < 650);
+    assert.ok(resident);
+    await p.touchscreen.tap(resident.x, resident.y);
+    await pointerState('tap');
+    assert.equal((await readStats(p)).drawCalls, 3);
+    assert.equal((await readStats(p)).textureUploads, 0);
+    await p.getByText('파티 2명 · AI 동료').waitFor();
+    await pointerState('hidden');
     await p.touchscreen.tap(portal.x, portal.y);
+    await pointerState('tap');
     await p.getByRole('heading', { name: '소울모리' }).waitFor();
-    console.log('mobile: held joystick, turn without lifting, touch cancel, camera-mapped portal');
+    await pointerState('hidden');
+    console.log(
+        'mobile: joystick/cancel, no empty tap/drag marker, hybrid mouse, resident and portal tap feedback, expiry',
+    );
     await p.close();
 }
 async function appearanceAndMotion(address) {
