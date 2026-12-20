@@ -1,6 +1,6 @@
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
-import { directions, portals } from '../config.js';
-import { bakeVillage, cursorSize, portalSize, residentLabelSize } from './art.js';
+import { directions } from '../config.js';
+import { bakeVillage, cursorSize, residentLabelSize } from './art.js';
 import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
 import { createMascotPass } from './mascot-pass.js';
 import { createLocomotion } from './locomotion.js';
@@ -41,12 +41,12 @@ function drawTouchRing(c, touchRing, nowMs, color, calm) {
     return true;
 }
 
-export function createRenderer(canvas, residents) {
+export function createRenderer(canvas, residents, map) {
     const device = new WebGLDevice(canvas);
     let c, art, mascots;
     try {
         c = new VectorContext(device);
-        art = bakeVillage(device.textureAtlas, residents);
+        art = bakeVillage(device.textureAtlas, residents, map);
         mascots = createMascotPass(device, residents.length);
     } catch (error) {
         c?.dispose();
@@ -68,14 +68,6 @@ export function createRenderer(canvas, residents) {
         if (!c.beginFrame({ clearColor: [0.08, 0.14, 0.17, 1] })) return null;
         camera.applyToContext(c);
         c.drawRegion(art.backdrop, 0, 0);
-        portals.forEach((p, i) => sprite(c, art.gates[i], p.x, p.y, portalSize));
-        const gate = portals.find((p) => p.previewUrl);
-        if (gate) {
-            c.globalAlpha = calm ? 0.24 : 0.23 + (Math.sin(elapsedMs / 390) + 1) * 0.13;
-            sprite(c, art.pulse, gate.x, gate.y, portalSize);
-            c.globalAlpha = 1;
-        }
-
         characters.length = 0;
         frame.forEach((pose, id) => {
             const index = byId.get(id);
@@ -147,6 +139,7 @@ export function createRenderer(canvas, residents) {
         }
         c.flush();
         mascots.draw(characters, c.getTransform(), canvas.width, canvas.height);
+        c.drawRegion(art.canopy, 0, 0);
         const visibleResidents = characters.length;
         for (const { pose, index } of characters) {
             const { x, y, cx, cy } = pose;

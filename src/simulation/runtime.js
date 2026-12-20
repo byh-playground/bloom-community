@@ -5,7 +5,7 @@ import { writeFrame } from '../frame.js';
 import { VillageWorld } from './world.js';
 
 export function createSimulationRuntime(io, init) {
-    const world = new VillageWorld(init?.checkpoint);
+    const world = new VillageWorld(init);
     const clock = tickTime(village);
     const publish = () =>
         world.writeDisplay((tick, poses) => io.publish((bytes) => writeFrame(bytes, tick, poses)));
