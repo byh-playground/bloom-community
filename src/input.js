@@ -9,7 +9,7 @@ const bindings = Object.fromEntries(
 );
 const joystick = { radiusPx: 38, deadZonePx: 12 };
 
-export function createInput(canvas, stick, { onRelease, worldPoint }) {
+export function createInput(canvas, stick, { onRelease, pick, camera }) {
     const actions = new ActionState();
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
@@ -37,8 +37,8 @@ export function createInput(canvas, stick, { onRelease, worldPoint }) {
         touchAction: 'none',
         gestures: { tap: 'select' },
         onGesture({ x, y, pointerType }) {
-            const point = worldPoint(x, y);
-            selections.push({ x: point.x, y: point.y, pointerType });
+            const hit = pick(x, y);
+            if (hit) selections.push({ ...hit, x, y, pointerType });
         },
         onRelease({ reason }) {
             // Canvas cancellation must not terminate an independent joystick pointer.
@@ -92,10 +92,18 @@ export function createInput(canvas, stick, { onRelease, worldPoint }) {
                 command.dx += x;
                 command.dy += y;
             }
+            // Rotate screen-relative keys and stick input before the worker applies its speed cap.
+            const length = Math.hypot(command.dx, command.dy);
+            if (length) {
+                const { dx, dy } = command;
+                const { x, y } = camera.right;
+                command.dx = (dx * x - dy * y) / length;
+                command.dy = (dx * y + dy * x) / length;
+            }
             if (input.sampleLatestPointerInto(lastPointer)) {
                 pointerType = lastPointer.pointerType;
                 if (pointerType !== 'touch') {
-                    const point = worldPoint(lastPointer.x, lastPointer.y);
+                    const point = camera.worldPoint(lastPointer.x, lastPointer.y);
                     command.cx = point.x;
                     command.cy = point.y;
                 }

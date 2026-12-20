@@ -1,12 +1,54 @@
 import { CameraViewport } from '../../vendor/camera.js';
-import { H, W } from '../config.js';
 
+const rad = Math.PI / 180;
+const pitch = 25 * rad;
+const sp = Math.sin(pitch);
+const cp = Math.cos(pitch);
+const homeYaw = 10 * rad;
+const distance = 460;
+const swingLimit = 45 * rad;
+const turnRate = 90 * rad;
+const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
+
+// Coordinates share the simulation's east/south plane. Elevation is positive up.
+// The viewport owns backing dimensions and smooth follow. The same pinhole basis
+// drives mesh projection, CSS overlays and pointer-to-ground intersections.
 export function createVillageCamera(canvas) {
     const view = new CameraViewport();
-    const point = {};
-    let lastMs;
-    let needsSnap = true;
-    const clamp = (value, half, size) => Math.max(half, Math.min(size - half, value));
+    const reduced = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
+    const keys = new Set();
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const eye = { x: 0, y: 0, z: 0 };
+    const right = { x: 1, y: 0, z: 0 };
+    const up = { x: 0, y: 0, z: cp };
+    const forward = { x: 0, y: 0, z: -sp };
+    let focal, targetHeight, lastMs;
+    let yaw = homeYaw;
+    let drag = null,
+        turn = 0;
+    let anchor = yaw;
+    let swing = 0;
+    let swingX, swingY;
+    let blockedMs = 0;
+    let clearMs = 0;
+    let obstruction = 0;
+    let manualUntil = 0;
+    let reset = false;
+
+    function updateBasis() {
+        const sin = Math.sin(yaw);
+        const cos = Math.cos(yaw);
+        right.x = cos;
+        right.y = -sin;
+        up.x = -sin * sp;
+        up.y = -cos * sp;
+        forward.x = -sin * cp;
+        forward.y = -cos * cp;
+        eye.x = view.camera.x - forward.x * distance;
+        eye.y = view.camera.y - forward.y * distance;
+        eye.z = targetHeight + sp * distance;
+    }
 
     function resize() {
         const { width, height, left, top } = canvas.getBoundingClientRect();
@@ -18,34 +60,153 @@ export function createVillageCamera(canvas) {
             top,
             dpr: Math.min(globalThis.devicePixelRatio || 1, 2),
         });
-        // Scale portrait by height and landscape by width. No letterbox or independently scaled pick surface.
-        view.setCamera({ zoom: Math.max(width / W, height / H) * 1.14 });
         view.resizeCanvas(canvas);
-        needsSnap = true;
+        const landscape = clamp((width / height - 0.45) / 0.75, 0, 1);
+        const fov = (58 - 18 * landscape) * rad;
+        focal = height / (2 * Math.tan(fov / 2));
+        targetHeight = (height * 0.1 * distance) / (focal * cp - height * 0.1 * sp);
+        updateBasis();
     }
+
+    function follow(player, nowMs) {
+        const dt = lastMs === undefined ? 0 : clamp(nowMs - lastMs, 0, 100);
+        view.follow(player.x, player.y, dt, lastMs === undefined || reduced.matches ? 0 : 100);
+        lastMs = nowMs;
+        const input = Number(keys.has('KeyQ')) - Number(keys.has('KeyE'));
+        if (input || reset || turn) {
+            yaw = reset ? 0 : yaw + turn + (input * turnRate * dt) / 1000;
+            turn = 0;
+            reset = false;
+            anchor = yaw;
+            manualUntil = nowMs + 2500;
+            blockedMs = clearMs = swing = 0;
+        } else if (!reduced.matches && nowMs >= manualUntil) {
+            blockedMs = obstruction ? blockedMs + dt : 0;
+            clearMs = obstruction ? 0 : clearMs + dt;
+            if (blockedMs > 350 && !swing) {
+                swing = obstruction * swingLimit;
+                swingX = player.x;
+                swingY = player.y;
+            }
+            // Stay in the cleared view until the player leaves the obstruction.
+            // A timeout alone would swing back into the same roof over and over.
+            if (swing && clearMs > 1200 && Math.hypot(player.x - swingX, player.y - swingY) > 48)
+                swing = 0;
+            const delta = (anchor + swing - yaw) * -Math.expm1(-dt / 320);
+            const limit = (65 * rad * dt) / 1000;
+            yaw += clamp(delta, -limit, limit);
+        }
+        updateBasis();
+    }
+
+    function project(x, y, z = 0) {
+        const dx = x - eye.x,
+            dy = y - eye.y,
+            dz = z - eye.z;
+        const depth = dx * forward.x + dy * forward.y + dz * forward.z;
+        const scale = focal / Math.max(depth, 0.5);
+        return {
+            x: view.width / 2 + scale * (dx * right.x + dy * right.y),
+            y: view.height / 2 - scale * (dx * up.x + dy * up.y + dz * up.z),
+            scale,
+            depth,
+        };
+    }
+
+    function worldPoint(clientX, clientY, z = 0) {
+        const u = (clientX - view.left - view.width / 2) / focal;
+        const v = (view.height / 2 - clientY + view.top) / focal;
+        // Sky rays have no ground hit. Keep them far outside the interactive map.
+        const drop = -(forward.z + v * up.z);
+        const depth = drop > 0 ? Math.min(5000, (eye.z - z) / drop) : 5000;
+        return {
+            x: eye.x + depth * (forward.x + u * right.x + v * up.x),
+            y: eye.y + depth * (forward.y + u * right.y + v * up.y),
+        };
+    }
+
+    globalThis.addEventListener(
+        'keydown',
+        (event) => {
+            if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
+            if (event.code === 'KeyR') reset = true;
+            if (event.code === 'KeyQ' || event.code === 'KeyE') keys.add(event.code);
+        },
+        options,
+    );
+    globalThis.addEventListener('keyup', (event) => keys.delete(event.code), options);
+    canvas.addEventListener(
+        'pointerdown',
+        (e) => {
+            if (e.pointerType === 'touch' && !drag) drag = { id: e.pointerId, x: e.clientX };
+        },
+        options,
+    );
+    canvas.addEventListener(
+        'pointermove',
+        (e) => {
+            if (e.pointerId !== drag?.id) return;
+            const dx = e.clientX - drag.x;
+            if (!drag.active && Math.abs(dx) < 12) return;
+            drag.active = true;
+            turn += (dx * Math.PI) / view.width;
+            drag.x = e.clientX;
+        },
+        options,
+    );
+    for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        canvas.addEventListener(
+            event,
+            (e) => {
+                if (drag?.id === e.pointerId) drag = null;
+            },
+            options,
+        );
+    }
+    globalThis.addEventListener(
+        'blur',
+        () => {
+            keys.clear();
+            drag = null;
+            turn = 0;
+        },
+        options,
+    );
     const observer = new ResizeObserver(resize);
     resize();
     observer.observe(canvas);
-
     return {
         get viewport() {
-            return view;
+            return this;
         },
-        follow(player, nowMs) {
-            const { zoom } = view.camera;
-            const x = clamp(player.x, view.width / (2 * zoom), W);
-            const y = clamp(player.y - 38, view.height / (2 * zoom), H);
-            view.follow(x, y, lastMs === undefined ? 0 : nowMs - lastMs, needsSnap ? 0 : 90);
-            lastMs = nowMs;
-            needsSnap = false;
+        get width() {
+            return view.width;
         },
-        worldPoint(x, y) {
-            return view.screenToPlaneInto(x, y, point);
+        get height() {
+            return view.height;
         },
-        project(x, y) {
-            return view.planeToScreenInto(x, y, {});
+        get dpr() {
+            return view.dpr;
+        },
+        get yaw() {
+            return yaw;
+        },
+        get focal() {
+            return focal;
+        },
+        pitch,
+        eye,
+        right,
+        up,
+        forward,
+        follow,
+        project,
+        worldPoint,
+        setOccluded(blocked, sign = 1) {
+            obstruction = blocked ? (sign < 0 ? -1 : 1) : 0;
         },
         close() {
+            listeners.abort();
             observer.disconnect();
         },
     };

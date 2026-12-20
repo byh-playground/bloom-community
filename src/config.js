@@ -17,7 +17,6 @@ export const village = {
     maxCatchupSteps: 3,
     speedPxPerSecond: 125,
     bounds: { left: 35, right: W - 35, top: 65, bottom: H - 35 },
-    selectionRadiusPx: 35,
     selectionOffsetYPx: 24,
     followGapPx: 42,
     stopRadiusPx: 8,
