@@ -74,7 +74,14 @@ export function createRenderer(canvas, residents, map) {
             if (index === undefined) return;
             const motion = gait.sample(id, pose, elapsedMs);
             const shape = shapes[index];
-            characters.push({ pose, index, motion, shape, swing: residentPose(shape, motion) });
+            characters.push({
+                pose,
+                index,
+                motion,
+                shape,
+                swing: residentPose(shape, motion),
+                gear: residents[index],
+            });
         });
         const localEntry = characters.find(({ index }) => index === 0);
         if (party !== lastParty) {
@@ -141,10 +148,11 @@ export function createRenderer(canvas, residents, map) {
         mascots.draw(characters, c.getTransform(), canvas.width, canvas.height);
         c.drawRegion(art.canopy, 0, 0);
         const visibleResidents = characters.length;
-        for (const { pose, index } of characters) {
+        for (const { pose, index, swing } of characters) {
             const { x, y, cx, cy } = pose;
             const visual = art.people[index];
-            sprite(c, visual.label, x, y, residentLabelSize);
+            const labelY = y + Math.min(0, swing.headY - swing.bob + 36);
+            sprite(c, visual.label, x, labelY, residentLabelSize);
             if (index === 0 && pointerType === 'touch') continue;
             c.globalAlpha = index === 0 ? 0.9 : 0.47;
             connector(c, x, y - 28, cx + 3, cy - 1, residents[index].color, true);

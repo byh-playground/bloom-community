@@ -3,7 +3,7 @@ import { handSocket } from './avatar-art.js';
 
 const corners = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]),
     indices = new Uint16Array([0, 1, 2, 0, 2, 3]);
-const slots = ['anchor', 'shape', 'trait', 'tint', 'hands'];
+const slots = ['anchor', 'shape', 'trait', 'tint', 'hands', 'gear'];
 const floats = slots.length * 4;
 
 // GameKit owns the program, buffer handles, context restoration and draw statistics.
@@ -38,7 +38,7 @@ export function createMascotPass(device, capacity) {
                 restoreGeneration = device.stats.restores;
             }
             let n = 0;
-            for (const { pose, shape, swing } of entries) {
+            for (const { pose, shape, swing, gear } of entries) {
                 const l = handSocket(swing, -1),
                     r = handSocket(swing, 1);
                 stream[n++] = pose.x;
@@ -61,6 +61,10 @@ export function createMascotPass(device, capacity) {
                 stream[n++] = l.y;
                 stream[n++] = r.x;
                 stream[n++] = r.y;
+                stream[n++] = swing.headX;
+                stream[n++] = swing.headY;
+                stream[n++] = gear.hat;
+                stream[n++] = gear.scarf;
             }
             device.uploadVertices(instanceBuffer, stream.subarray(0, n));
             device.draw({

@@ -221,7 +221,7 @@ async function touch(address) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await changed(p, { dx: 0, dy: 0 });
     assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
-    const { portal, residents } = await readStats(p);
+    const { portal } = await readStats(p);
     assert.equal((await readStats(p)).localPointer, 'hidden');
     await p.touchscreen.tap(45, 140); // Empty plaza, not an interaction target.
     await p.waitForTimeout(120);
@@ -237,6 +237,8 @@ async function touch(address) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await pointerState('hidden');
     assert.equal(await p.locator('#portal').isVisible(), false);
+    // AI residents keep walking during the hybrid mouse and drag checks.
+    const { residents } = await readStats(p);
     const resident = residents.find(({ x, y }) => x > 30 && x < 355 && y > 100 && y < 650);
     assert.ok(resident);
     await p.touchscreen.tap(resident.x, resident.y);
@@ -245,7 +247,8 @@ async function touch(address) {
     assert.equal((await readStats(p)).textureUploads, 0);
     await p.getByText('파티 2명 · AI 동료').waitFor();
     await pointerState('hidden');
-    await p.touchscreen.tap(portal.x, portal.y);
+    const gate = (await readStats(p)).portal;
+    await p.touchscreen.tap(gate.x, gate.y);
     await pointerState('tap');
     await p.getByRole('heading', { name: '소울모리' }).waitFor();
     await pointerState('hidden');

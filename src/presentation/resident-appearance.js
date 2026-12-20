@@ -1,3 +1,4 @@
+import { hats, scarves } from './avatar-art.js';
 import { getAvatar, makeAvatarAssignments } from './avatar-catalog.js';
 
 const appearanceKey = 'bloom-community.avatar.v1';
@@ -27,5 +28,10 @@ export function prepareResidentAppearance(residents) {
             if (error.name !== 'SecurityError' && error.name !== 'QuotaExceededError') throw error;
         }
     }
-    return residents.map((resident) => ({ ...resident, avatar: getAvatar(ids[resident.id]) }));
+    return residents.map((resident) => {
+        const avatar = getAvatar(ids[resident.id]);
+        const hat = [hats.beret, hats.sprout, hats.crown][avatar.body % 3];
+        const scarf = avatar.palette % 2 ? scarves.violet : scarves.coral;
+        return { ...resident, avatar, hat, scarf };
+    });
 }

@@ -1,3 +1,4 @@
+import { hats, scarves } from './avatar-art.js';
 // A two-world-pixel cell follows the resident, independent of camera motion.
 // Only artwork is quantized. Simulation, interpolation and the camera stay continuous.
 export const vertex = `#version 300 es
@@ -7,13 +8,15 @@ in vec4 i_shape; // rx,ry,bend,taper
 in vec4 i_trait; // notch,crown,family,bob
 in vec4 i_tint; // RGB, gait
 in vec4 i_hands; // left/right hand centers
+in vec4 i_gear; // head anchor, hat ID, scarf ID
 uniform vec4 u_camera, u_view;
 out vec2 local;
-flat out vec4 shape,trait,tint,hands;
+flat out vec4 shape,trait,tint,hands,gear;
 flat out vec2 face;
 void main() {
-    shape=i_shape; trait=i_trait; tint=i_tint; hands=i_hands; face=i_anchor.zw;
-    local=mix(vec2(-shape.x-9.,-2.*shape.y-13.),vec2(shape.x+9.,8.),a_corner);
+    shape=i_shape; trait=i_trait; tint=i_tint; hands=i_hands; gear=i_gear; face=i_anchor.zw;
+    float extent=max(shape.x+9.,abs(gear.x)+18.);
+    local=mix(vec2(-extent,gear.y-20.),vec2(extent,8.),a_corner);
     vec2 w=i_anchor.xy+local;
     vec2 pixel=mat2(u_camera.xy,u_camera.zw)*w+u_view.xy;
     gl_Position=vec4(pixel/u_view.zw*vec2(2.,-2.)+vec2(-1.,1.),0,1);
@@ -21,7 +24,7 @@ void main() {
 export const fragment = `#version 300 es
 precision highp float;
 in vec2 local;
-flat in vec4 shape,trait,tint,hands;
+flat in vec4 shape,trait,tint,hands,gear;
 flat in vec2 face;
 out vec4 frag;
 float oval(vec2 q,vec2 r) {return (length(q/r)-1.)*min(r.x,r.y);}
@@ -31,6 +34,37 @@ vec2 snap(vec2 v){return floor(v/cell+.5)*cell;}
 void over(inout vec4 col,vec3 c,float a){col=vec4(c*a,a)+col*(1.-a);}
 void outlined(inout vec4 col,float d,vec3 c,vec3 edge) {
     over(col,edge,coverage(d)); over(col,c,coverage(d+cell));
+}
+// Head pieces are built in local dot coordinates and stay attached when turning.
+void headwear(inout vec4 col, vec2 p, vec3 ink){
+    vec2 h=floor((p-snap(gear.xy))/cell);
+    float x=h.x, y=h.y;
+    if(gear.z==${hats.sprout}.){
+        float stalk=x-floor(tint.a*min(1.,-y*.2)+.5);
+        if(abs(stalk)<=1. && y>=-5. && y<=0.)
+            col=vec4(stalk==0.?vec3(.45,.75,.25):ink,1.);
+        vec2 leaf=vec2(abs(stalk)-3.,y+5.+abs(stalk)*.42+(stalk<0.?0.:1.));
+        float d=oval(leaf,vec2(3.5,2.4));
+        if(d<=0.) col=vec4(d>-.8?ink:leaf.y<0.?vec3(.82,.98,.37):vec3(.33,.76,.31),1.);
+    }else if(gear.z==${hats.beret}.){
+        float tilt=x*sign(shape.z)*(face.x<0.?-1.:1.);
+        float w=clamp(floor(shape.x/3.),5.,7.);
+        vec2 v=vec2(tilt+1.,y+2.+tilt*.19);
+        if(abs(x)<=1. && y>=-7. && y<=-5.) col=vec4(x==0.?vec3(1.,.74,.31):ink,1.);
+        float d=oval(v,vec2(w+1.,3.9));
+        if(d<=0.) col=vec4(d>-.9?ink:v.y<0.?vec3(1.,.36,.37):vec3(.8,.16,.28),1.);
+        if(y>=0. && y<=1. && abs(x)<w) col=vec4(y==1.?ink:vec3(.61,.16,.29),1.);
+        if(v.y<-1. && v.y>-3. && v.x<=0. && v.x>=-2.) col=vec4(1.,.78,.57,1.);
+    }else if(gear.z==${hats.crown}.){
+        float ax=abs(x);
+        float peak=min(-7.+ax*1.5,-6.+(5.-ax)*1.4);
+        if(ax<=5. && y>=peak && y<=1.){
+            vec3 gold=y< -2.?vec3(1.,.91,.42):vec3(1.,.64,.16);
+            if(ax==5. || y<peak+1. || y==1.) gold=ink;
+            if(ax<=1. && y == -1. && face.y<.5) gold=vec3(.97,.26,.42);
+            col=vec4(gold,1.);
+        }
+    }
 }
 void main(){
     vec2 p=(floor(local/cell)+.5)*cell;
@@ -88,6 +122,20 @@ void main(){
                 col=vec4(ink,1.);
         }
     }
+    // Clip the wrap to the body contour. The knot follows the face;
+    // the loose end sways one cell opposite the stride.
+    if(gear.w>0.){
+        vec3 wool=gear.w==${scarves.coral}.?vec3(.99,.31,.30):vec3(.55,.42,.98);
+        float band=floor((q.y-ry*.48)/cell+1.7*x*x);
+        if(d<-1. && band>=0. && band<=2.)
+            col=vec4(band==2.?ink:band==0.?mix(wool,vec3(1.),.32):wool,1.);
+        vec2 knot=snap(vec2(rx*(side*.30-.17),-.52*ry-4.+bob));
+        vec2 tail=floor((p-knot)/cell);
+        if(face.y<.5 && tail.y>=0. && tail.y<=4.){
+            float edge=abs(tail.x+floor(gait*tail.y*.25+.5));
+            if(edge<=2.) col=vec4(edge==2. || tail.y==4.?ink:tail.y==0.?mix(wool,vec3(1.),.42):wool*.88,1.);
+        }
+    }
     // On the front and three-quarter views one mitten wraps forward over the belly.
     if(face.y<.5){
         vec2 nearHand=side<=0.?hands.zw:hands.xy;
@@ -96,5 +144,6 @@ void main(){
         vec3 handTint=mix(base,dim,step(1.,a.y)*.78);
         outlined(col,mitten,handTint,ink);
     }
+    headwear(col,p,ink);
     frag=col;
 }`;
