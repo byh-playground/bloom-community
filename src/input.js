@@ -16,6 +16,10 @@ export function createInput(canvas, stick, { onRelease, worldPoint }) {
     const knob = stick.firstElementChild;
     const lastPointer = {};
     let activePointer = null;
+    let pointerType = globalThis.matchMedia('(pointer: coarse) and (hover: none)').matches
+        ? 'touch'
+        : 'mouse';
+    const selections = [];
 
     function releaseStick() {
         const pointerId = activePointer;
@@ -32,11 +36,16 @@ export function createInput(canvas, stick, { onRelease, worldPoint }) {
         pointerButtons: { 0: 'pointer' },
         touchAction: 'none',
         gestures: { tap: 'select' },
+        onGesture({ x, y, pointerType }) {
+            const point = worldPoint(x, y);
+            selections.push({ x: point.x, y: point.y, pointerType });
+        },
         onRelease({ reason }) {
             // Canvas cancellation must not terminate an independent joystick pointer.
             if (reason === 'pointercancel' || reason === 'lostpointercapture') return;
             releaseStick();
             actions.consume();
+            selections.length = 0;
             onRelease();
         },
     });
@@ -84,13 +93,15 @@ export function createInput(canvas, stick, { onRelease, worldPoint }) {
                 command.dy += y;
             }
             if (input.sampleLatestPointerInto(lastPointer)) {
-                const point = worldPoint(lastPointer.x, lastPointer.y);
-                command.cx = point.x;
-                command.cy = point.y;
+                pointerType = lastPointer.pointerType;
+                if (pointerType !== 'touch') {
+                    const point = worldPoint(lastPointer.x, lastPointer.y);
+                    command.cx = point.x;
+                    command.cy = point.y;
+                }
             }
-            const select = actions.sample('select').pressed;
             actions.consume();
-            return { command, select };
+            return { command, pointerType, selections: selections.splice(0) };
         },
         dispose() {
             listeners.abort();

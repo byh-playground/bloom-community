@@ -47,7 +47,7 @@ export function createSimulationRuntime(io, init) {
     const commands = {
         input: ({ input }) => world.setInput(input),
         release: () => world.releaseInput(),
-        select: ({ x, y }) => world.select(x, y),
+        select: ({ x, y, pointerType }) => world.select(x, y, pointerType),
         party: ({ attached }) => world.setParty(attached === true),
         suspend() {
             scheduler.stop();
