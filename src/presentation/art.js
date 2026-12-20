@@ -1,8 +1,10 @@
 import { SeededPRNG } from '../../vendor/deterministic.js';
-import { directions, H, portals, residents, W } from '../config.js';
+import { directions, H, portals, W } from '../config.js';
+import { avatarCell, paintAvatar, walkFrames } from './avatar-art.js';
 
 export const ART_SEED = 42;
-export const spriteSize = { width: 76, height: 86, originX: 38, originY: 65 };
+export const spriteSize = avatarCell;
+export const residentLabelSize = { width: 76, height: 20, originX: 38, originY: 71 };
 export const cursorSize = { width: 60, height: 24, originX: 0, originY: 5 };
 export const portalSize = { width: 164, height: 186, originX: 82, originY: 93 };
 export const compass = { x: 480, y: 295, rx: 152, ry: 100 };
@@ -223,70 +225,6 @@ function terrain(c) {
     ];
     for (const [i, [tx, ty, h]] of trees.entries()) pine(c, tx, ty, h, i % 3);
 }
-function actor(c, resident, facing, stride) {
-    const x = spriteSize.originX,
-        y = spriteSize.originY;
-    const side = facing === 'left' ? -1 : facing === 'right' ? 1 : 0;
-    const back = facing === 'up';
-    const bob = Math.abs(stride);
-    ellipse(c, x, y + 3, 19, 7, '#1629338a');
-    ellipse(c, x - 1, y + 1, 13, 4, '#11212b92');
-    rect(c, x - 11, y - 9 - stride * 3, 8, 10, '#263745');
-    rect(c, x + 4, y - 9 + stride * 3, 8, 10, '#263745');
-    rect(c, x - 11, y - 1 - stride * 3, 8, 3, '#83a09f');
-    rect(c, x + 4, y - 1 + stride * 3, 8, 3, '#83a09f');
-    const by = y - bob;
-    path(
-        c,
-        [
-            [x - 16, by - 7],
-            [x - 11, by - 30],
-            [x + 10, by - 30],
-            [x + 16, by - 7],
-        ],
-        '#263e50',
-        '#152a36',
-        2,
-    );
-    path(
-        c,
-        [
-            [x - 12, by - 9],
-            [x - 8, by - 26],
-            [x + 9, by - 27],
-            [x + 13, by - 10],
-        ],
-        resident.color,
-    );
-    rect(c, x - 11, by - 12, 22, 4, '#253b46');
-    rect(c, x - 3, by - 13, 7, 4, '#f4d69c');
-    rect(c, x - 17, by - 21 - stride * 2, 7, 10, '#d49c83');
-    rect(c, x + 11, by - 21 + stride * 2, 7, 10, '#d49c83');
-    path(
-        c,
-        [
-            [x - 14, by - 44],
-            [x - 9, by - 50],
-            [x + 9, by - 50],
-            [x + 14, by - 43],
-            [x + 12, by - 30],
-            [x - 11, by - 29],
-        ],
-        '#2c333d',
-        '#152833',
-        2,
-    );
-    if (!back) {
-        rect(c, x - 11 + side * 2, by - 42, 22, 12, '#ecc69a');
-        rect(c, x - 8 + side * 3, by - 37, 3, 4, '#21313c');
-        rect(c, x + 4 + side * 3, by - 37, 3, 4, '#21313c');
-        rect(c, x + 8 + side * 2, by - 32, 3, 2, '#d49c83');
-    } else rect(c, x - 8, by - 39, 16, 9, '#56464c');
-    rect(c, x - 15, by - 46, 30, 5, '#38545e');
-    rect(c, x - 11, by - 50, 22, 4, resident.color);
-    rect(c, x - 7, by - 51, 5, 3, '#fff3c2');
-    label(c, resident.name, x, y - 56, resident.color, 13);
-}
 function pointer(c, resident, named) {
     path(
         c,
@@ -380,7 +318,7 @@ function vignette(c) {
 }
 
 // 2D drawing only generates static atlas pages. Play uses only the GameKit WebGL2 batch.
-export function bakeVillage(atlas) {
+export function bakeVillage(atlas, residents) {
     const backdrop = image(atlas, W, H, terrain);
     const shade = image(atlas, W, H, vignette, 'linear');
     const gates = portals.map((p) =>
@@ -391,12 +329,15 @@ export function bakeVillage(atlas) {
         bodies: Object.fromEntries(
             ['up', 'down', 'left', 'right'].map((facing) => [
                 facing,
-                [-1, 0, 1].map((stride) =>
+                Array.from({ length: walkFrames + 1 }, (_, index) =>
                     image(atlas, spriteSize.width, spriteSize.height, (c) =>
-                        actor(c, resident, facing, stride),
+                        paintAvatar(c, resident.avatar, facing, index - 1),
                     ),
                 ),
             ]),
+        ),
+        label: image(atlas, residentLabelSize.width, residentLabelSize.height, (c) =>
+            label(c, resident.name, residentLabelSize.originX, 14, resident.color),
         ),
         cursors: [false, true].map((named) =>
             image(atlas, cursorSize.width, cursorSize.height, (c) => pointer(c, resident, named)),
