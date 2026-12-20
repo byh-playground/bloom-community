@@ -1,0 +1,14 @@
+{
+  "type": "tileset",
+  "version": "1.10",
+  "name": "Starlight Plaza",
+  "tilewidth": 16,
+  "tileheight": 16,
+  "columns": 16,
+  "tilecount": 464,
+  "image": "plaza.png",
+  "imagewidth": 256,
+  "imageheight": 464,
+  "margin": 0,
+  "spacing": 0
+}

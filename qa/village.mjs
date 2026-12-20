@@ -5,14 +5,29 @@ import { resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 
 const root = resolve(process.argv[2] ?? '.');
-const headers = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
+const provider = resolve(process.argv[3] ?? '../bloom-soulmori');
+await readFile(resolve(provider, 'community/manifest.json'));
+const headers = {
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.html': 'text/html',
+    '.png': 'image/png',
+    '.tmj': 'application/json',
+    '.tsj': 'application/json',
+    '.json': 'application/json',
+};
 const source = (isolated) =>
     createServer(async (request, response) => {
         try {
             let path = new URL(request.url, 'http://localhost').pathname;
             if (path === '/') path = '/index.html';
-            const file = resolve(root, '.' + path);
-            if (!file.startsWith(root + sep)) throw new Error('not found');
+            const building = path.startsWith('/bloom-soulmori/community/');
+            const folder = building ? resolve(provider, 'community') : root;
+            const file = resolve(
+                folder,
+                building ? path.slice('/bloom-soulmori/community/'.length) : '.' + path,
+            );
+            if (!file.startsWith(folder + sep)) throw new Error('not found');
             if (isolated) {
                 response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
                 response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
@@ -279,6 +294,38 @@ async function appearanceAndMotion(address) {
     );
     await p.close();
 }
+async function buildingEntry(address) {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    await p.goto(address);
+    await ready(p, 'transfer');
+    const { door } = await readStats(p);
+    await p.keyboard.down('d');
+    await p.waitForFunction(
+        (x) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).player.x >= x,
+        door.x + 2,
+    );
+    await p.keyboard.up('d');
+    await p.keyboard.down('w');
+    await p.getByRole('heading', { name: '소울모리' }).waitFor({ timeout: 5000 });
+    await p.locator('#cancel').click();
+    const { tick } = await readStats(p);
+    await p.waitForFunction(
+        (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 8,
+        tick,
+    );
+    await p.keyboard.up('w');
+    const { player } = await readStats(p);
+    assert.ok(player.y >= door.y && player.y < door.y + door.height);
+    assert.equal(await p.locator('#portal').isVisible(), false);
+    await p.route('**/community/building.tmj', (route) => route.fulfill({ status: 404, body: '' }));
+    await p.reload();
+    await ready(p, 'transfer');
+    assert.equal((await readStats(p)).portal, undefined);
+    await p.locator('#action').click();
+    await p.getByText('파티 2명 · AI 동료').waitFor();
+    await p.close();
+    console.log('Tiled: door entry, wall blocking, no repeated prompt, missing building isolated');
+}
 async function startupFailure(address) {
     const p = await browser.newPage();
     await p.route('**/vendor/simulation-host-worker.js', (route) => route.abort());
@@ -296,6 +343,7 @@ try {
     await desktop(addresses[1], 'shared');
     await touch(addresses[0]);
     await appearanceAndMotion(addresses[0]);
+    await buildingEntry(addresses[0]);
     await startupFailure(addresses[0]);
 } finally {
     await browser.close();

@@ -26,7 +26,7 @@ for (const { file, sha256 } of lock.modules) {
 }
 await mkdir(path, { recursive: true });
 if ((await readdir(path)).length) throw new Error('Destination must be empty');
-for (const name of ['index.html', 'style.css', 'src', 'vendor']) {
+for (const name of ['index.html', 'style.css', 'src', 'vendor', 'village']) {
     await cp(join(root, name), join(path, name), {
         recursive: true,
         errorOnExist: true,

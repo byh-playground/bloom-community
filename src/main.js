@@ -1,6 +1,7 @@
 import { createSimulationHost } from '../vendor/simulation-host.js';
 import { FramePacer } from '../vendor/simloop.js';
-import { portals, residents, village } from './config.js';
+import { loadVillage } from './integration/tiled.js';
+import { residents, village } from './config.js';
 import { communityEntry, hostCommunityGame } from './integration/bridge.js';
 import { FRAME_BYTES } from './frame.js';
 import { createInput } from './input.js';
@@ -52,7 +53,7 @@ async function fail(scene, error) {
     await scene.host?.close();
 }
 function showPortal(scene, id) {
-    const portal = portals.find((item) => item.id === id && item.previewUrl);
+    const portal = scene.portals.find((item) => item.id === id && item.previewUrl);
     if (!portal) return;
     scene.portal = portal;
     $('portalTitle').textContent = portal.name;
@@ -103,17 +104,20 @@ function draw(scene, nowMs) {
                 nowMs,
             });
             if (debug && stats) {
+                const gate = scene.portals.find((p) => p.previewUrl);
+                const lot = scene.portals.find((p) => !p.previewUrl);
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
                     avatars: residentAppearance.map(({ avatar }) => avatar.id),
                     player,
-                    portal: scene.camera.project(portals[0].x, portals[0].y),
+                    door: gate?.door,
+                    portal: gate && scene.camera.project(gate.x, gate.y),
                     residents: residents.slice(1).map(({ id }) => {
                         const pose = view.sample(id, 0);
                         return scene.camera.project(pose.x, pose.y - village.selectionOffsetYPx);
                     }),
-                    elsewhere: scene.camera.project(portals[1].x, portals[1].y),
+                    elsewhere: lot && scene.camera.project(lot.x, lot.y),
                     teammate:
                         scene.member === null ? null : view.sample(residents[scene.member].id, 0),
                     audio: audio?.state,
@@ -131,6 +135,8 @@ async function startVillage(checkpoint) {
     setCurrent(scene);
     $('hint').textContent = '마을 여는 중…';
     try {
+        const map = await loadVillage();
+        scene.portals = map.portals;
         const host = await createSimulationHost({
             runtimeModuleUrl: new URL('./simulation/runtime.js', import.meta.url),
             frameBytes: FRAME_BYTES,
@@ -138,7 +144,20 @@ async function startVillage(checkpoint) {
                 globalThis.crossOriginIsolated && typeof SharedArrayBuffer === 'function'
                     ? 'shared'
                     : 'transfer',
-            init: { checkpoint },
+            init: {
+                checkpoint,
+                blocks: map.blocks,
+                entrances: map.portals
+                    .filter((p) => p.previewUrl)
+                    .map(({ id, x, y, width, height, door }) => ({
+                        id,
+                        x,
+                        y,
+                        width,
+                        height,
+                        door,
+                    })),
+            },
             onEvent: (event) => onVillageEvent(scene, event),
             onError: (error) => {
                 scene.cancelSuspend?.(error);
@@ -152,7 +171,7 @@ async function startVillage(checkpoint) {
         scene.host = host;
         scene.camera = createVillageCamera(canvas);
         residentAppearance ??= prepareResidentAppearance(residents);
-        scene.renderer = createRenderer(canvas, residentAppearance);
+        scene.renderer = createRenderer(canvas, residentAppearance, map);
         scene.sound = createVillageSound();
         scene.poses = createPoseView();
         scene.pacer = new FramePacer({ minHz: 60 });
@@ -242,7 +261,9 @@ function openGame(portal, checkpoint) {
             panel.hidden = ready;
             frame.inert = !ready;
             $('game-status').textContent =
-                state === 'failed' ? '소울모리에 연결하지 못했어요.' : '소울모리 여는 중…';
+                state === 'failed'
+                    ? portal.name + ' 연결에 실패했어요.'
+                    : portal.name + ' 여는 중…';
             $('game-retry').hidden = state !== 'failed';
         },
         onReturn: () => restoreVillage(scene),

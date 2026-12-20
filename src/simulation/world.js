@@ -1,4 +1,4 @@
-import { portals, residents, village } from '../config.js';
+import { residents, village } from '../config.js';
 
 const neutral = Object.freeze({ dx: 0, dy: 0 });
 const startPose = ({ start: [x, y] }) => ({
@@ -13,7 +13,13 @@ const startPose = ({ start: [x, y] }) => ({
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y);
 
+function contains(rect, x, y) {
+    return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+}
+
 export class VillageWorld {
+    #blocks;
+    #entrances;
     #poses;
     #party;
     #selected;
@@ -21,7 +27,9 @@ export class VillageWorld {
     #actions = [];
     #tick;
 
-    constructor(checkpoint) {
+    constructor({ checkpoint, blocks, entrances }) {
+        this.#blocks = blocks;
+        this.#entrances = entrances;
         this.#poses = (checkpoint?.poses ?? residents.map(startPose)).map((pose) => ({
             ...pose,
             ...neutral,
@@ -76,8 +84,11 @@ export class VillageWorld {
             pose.fy = pose.dy / length;
         }
         const { left, right, top, bottom } = village.bounds;
-        pose.x = clamp(pose.x + (pose.dx / length) * distance, left, right);
-        pose.y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
+        const x = clamp(pose.x + (pose.dx / length) * distance, left, right);
+        const y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
+        // Resolve each axis separately so diagonal input slides along walls.
+        if (!this.#blocks.some((rect) => contains(rect, x, pose.y))) pose.x = x;
+        if (!this.#blocks.some((rect) => contains(rect, pose.x, y))) pose.y = y;
     }
 
     #aiInput(index, timeMs) {
@@ -118,9 +129,11 @@ export class VillageWorld {
                     this.#selected = resident;
                     this.#party ??= resident;
                 }
-                const portal = portals.find(
-                    (p) => p.previewUrl && Math.hypot(p.x - x, p.y - y) < village.portalRadiusPx,
-                );
+                const portal =
+                    resident < 0 &&
+                    this.#entrances.find(
+                        (p) => Math.abs(p.x - x) < p.width / 2 && Math.abs(p.y - y) < p.height / 2,
+                    );
                 if (portal) events.push({ type: 'portal', id: portal.id });
                 if (action.pointerType === 'touch' && (resident > 0 || portal))
                     events.push({ type: 'touch-interaction', x, y });
@@ -137,9 +150,16 @@ export class VillageWorld {
         const inputs = this.#poses.map((_, i) =>
             i === 0 ? this.#input : this.#aiInput(i, timeMs),
         );
+        const player = this.#poses[0];
+        const oldX = player.x,
+            oldY = player.y;
         this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));
+        const entered = this.#entrances.find(
+            ({ door }) => contains(door, player.x, player.y) && !contains(door, oldX, oldY),
+        );
+        if (entered && !events.some((e) => e.type === 'portal'))
+            events.push({ type: 'portal', id: entered.id });
         if (this.#party !== null) {
-            const [player] = this.#poses;
             const mate = this.#poses[this.#party];
             if (
                 Math.hypot(mate.x - player.x, mate.y - player.y) <=

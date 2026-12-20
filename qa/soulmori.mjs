@@ -6,7 +6,10 @@ if (!address) throw new Error('Usage: node qa/soulmori.mjs http://127.0.0.1:PORT
 const soulmori = new URL('../bloom-soulmori/', address).href;
 const browser = await chromium.launch({
     executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
-    args: ['--enable-unsafe-swiftshader'],
+    args:
+        process.env.COMMUNITY_QA_BROWSER && process.platform === 'win32'
+            ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
+            : ['--enable-unsafe-swiftshader'],
 });
 try {
     const context = await browser.newContext({
@@ -105,6 +108,7 @@ try {
     await raid.waitForFunction(
         (time) => globalThis.document.getElementById('raid-timer').textContent !== time,
         timer,
+        { timeout: 45000 },
     );
     assert.deepEqual(requests, []);
     page.once('dialog', (dialog) => dialog.accept());
