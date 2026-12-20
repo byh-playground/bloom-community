@@ -19,6 +19,7 @@ export function createLocomotion() {
                     distancePx: 0,
                     facing: selectFacing(pose.fx, pose.fy),
                     frame: -1,
+                    phase: 0,
                 };
                 actors.set(id, state);
                 return state;
@@ -49,6 +50,7 @@ export function createLocomotion() {
                 if (state.frame === -1) state.distancePx = gait.cyclePx / 4;
                 state.distancePx = (state.distancePx + stepPx) % gait.cyclePx;
                 state.restedAtMs = nowMs;
+                state.phase = state.distancePx * ((2 * Math.PI) / gait.cyclePx);
                 state.frame = Math.floor((state.distancePx * walkFrames) / gait.cyclePx);
             } else if (nowMs - state.restedAtMs >= gait.stopMs) {
                 state.frame = -1;
