@@ -29,8 +29,8 @@ export function sculptAvatar({ body, head, outfit }) {
 export function residentPose(shape, motion) {
     const side = motion.facing === 'right' ? 1 : motion.facing === 'left' ? -1 : 0;
     const back = motion.facing === 'up' ? 1 : 0;
-    const phase = motion.frame < 0 ? 0 : Math.sin(motion.phase);
-    const bob = -Math.abs(phase) * 1.8;
+    const phase = motion.frame < 0 ? 0 : Math.sin((motion.frame * 2 * Math.PI) / walkFrames);
+    const bob = Math.abs(phase) > 0.5 ? -2 : 0;
     // Ground anchor is invariant, while arms counter-swing with the feet.
     const armX = shape.rx * (side ? 0.79 : 0.91),
         armY = -shape.ry * 0.77 - 4 + bob;
