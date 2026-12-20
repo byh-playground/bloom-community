@@ -106,13 +106,13 @@ export function createRenderer(canvas, residents) {
             }
         }
         characters.sort((left, right) => left.pose.y - right.pose.y);
-        c.flush();
-        mascots.draw(characters, c.getTransform(), canvas.width, canvas.height);
-        const visibleResidents = characters.length;
-        for (const { pose, index } of characters) {
-            const { x, y, cx, cy, dx, dy } = pose;
+        // Grounded input badges belong below all resident bodies. Since they start
+        // below their owner's feet, they never obscure an avatar in the foreground.
+        for (const {
+            pose: { x, y, dx, dy },
+            index,
+        } of characters) {
             const visual = art.people[index];
-            sprite(c, visual.label, x, y, residentLabelSize);
             directions.forEach((direction, j) => {
                 const active = direction.x * dx + direction.y * dy > 0;
                 c.drawRegion(
@@ -121,6 +121,14 @@ export function createRenderer(canvas, residents) {
                     Math.round(y + 12),
                 );
             });
+        }
+        c.flush();
+        mascots.draw(characters, c.getTransform(), canvas.width, canvas.height);
+        const visibleResidents = characters.length;
+        for (const { pose, index } of characters) {
+            const { x, y, cx, cy } = pose;
+            const visual = art.people[index];
+            sprite(c, visual.label, x, y, residentLabelSize);
             c.globalAlpha = index === 0 ? 0.9 : 0.47;
             connector(c, x, y - 28, cx + 3, cy - 1, residents[index].color, true);
             c.globalAlpha = index === 0 ? 1 : 0.78;
