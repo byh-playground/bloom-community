@@ -201,6 +201,46 @@ async function touch(address) {
     console.log('mobile: held joystick, turn without lifting, touch cancel, camera-mapped portal');
     await p.close();
 }
+async function appearanceAndMotion(address) {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const errors = [];
+    p.on('pageerror', (error) => errors.push(error.message));
+    await p.goto(address);
+    await ready(p, 'transfer');
+    const initial = await readStats(p);
+    assert.equal(initial.avatars.length, 4);
+    assert.equal(new Set(initial.avatars).size, 4);
+    await p.reload();
+    await ready(p, 'transfer');
+    assert.deepEqual((await readStats(p)).avatars, initial.avatars);
+    await p.keyboard.down('d');
+    await p.waitForFunction(() => {
+        const { avatarPose } = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
+        return avatarPose?.facing === 'right' && avatarPose.frame >= 0;
+    });
+    await p.waitForFunction(() => {
+        const { player, avatarPose } = JSON.parse(
+            globalThis.document.documentElement.dataset.renderStats,
+        );
+        return player.x >= 925 && player.dx === 1 && avatarPose.frame === -1;
+    });
+    await p.keyboard.up('d');
+    await p.keyboard.down('w');
+    await p.waitForFunction(() => {
+        const { avatarPose } = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
+        return avatarPose?.facing === 'up' && avatarPose.frame >= 0;
+    });
+    await p.keyboard.up('w');
+    await p.waitForFunction(() => {
+        const { avatarPose } = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
+        return avatarPose?.frame === -1;
+    });
+    assert.deepEqual(errors, []);
+    console.log(
+        'avatars: four distinct recipes, reload stability, gait starts, wall stops, turns and rests',
+    );
+    await p.close();
+}
 async function startupFailure(address) {
     const p = await browser.newPage();
     await p.route('**/vendor/simulation-host-worker.js', (route) => route.abort());
@@ -217,6 +257,7 @@ try {
     await desktop(addresses[0], 'transfer');
     await desktop(addresses[1], 'shared');
     await touch(addresses[0]);
+    await appearanceAndMotion(addresses[0]);
     await startupFailure(addresses[0]);
 } finally {
     await browser.close();

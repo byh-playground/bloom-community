@@ -1,6 +1,8 @@
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
-import { directions, portals, residents } from '../config.js';
-import { bakeVillage, cursorSize, portalSize, spriteSize } from './art.js';
+import { directions, portals } from '../config.js';
+import { bakeVillage, cursorSize, portalSize, residentLabelSize, spriteSize } from './art.js';
+import { avatarHand } from './avatar-art.js';
+import { createLocomotion } from './locomotion.js';
 
 function connector(c, x, y, toX, toY, color, dashed = false) {
     c.strokeStyle = color;
@@ -15,12 +17,12 @@ function sprite(c, region, x, y, size) {
     c.drawRegion(region, Math.round(x - size.originX), Math.round(y - size.originY));
 }
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, residents) {
     const device = new WebGLDevice(canvas);
     let c, art;
     try {
         c = new VectorContext(device);
-        art = bakeVillage(device.textureAtlas);
+        art = bakeVillage(device.textureAtlas, residents);
     } catch (error) {
         c?.dispose();
         device.dispose();
@@ -28,6 +30,7 @@ export function createRenderer(canvas) {
     }
     const byId = new Map(residents.map(({ id }, i) => [id, i]));
     const characters = [];
+    const gait = createLocomotion();
     let disposed = false;
     let lastParty = null;
     let joinedAtMs = -Infinity;
@@ -47,25 +50,44 @@ export function createRenderer(canvas) {
             c.globalAlpha = 1;
         }
 
+        characters.length = 0;
+        frame.forEach((pose, id) => {
+            const index = byId.get(id);
+            if (index === undefined) return;
+            characters.push({ pose, index, motion: gait.sample(id, pose, elapsedMs) });
+        });
+        const localEntry = characters.find(({ index }) => index === 0);
         if (party !== lastParty) {
             if (party !== null) joinedAtMs = elapsedMs;
             lastParty = party;
         }
         if (party !== null) {
-            const local = frame.sample(residents[0].id, 0),
-                mate = frame.sample(residents[party].id, 0);
-            if (local && mate) {
-                const length = Math.max(1, Math.hypot(local.x - mate.x, local.y - mate.y));
-                const armX = ((mate.x - local.x) / length) * 12,
-                    armY = ((mate.y - local.y) / length) * 8;
+            const mateEntry = characters.find(({ index }) => index === party);
+            if (localEntry && mateEntry) {
+                const local = localEntry.pose;
+                const mate = mateEntry.pose;
+                const side = mate.x >= local.x ? 1 : -1;
+                const socket = (entry, hand) =>
+                    avatarHand(
+                        residents[entry.index].avatar,
+                        entry.motion.facing,
+                        entry.motion.frame,
+                        hand,
+                    );
+                const from = socket(localEntry, side);
+                const to = socket(mateEntry, -side);
+                const ax = Math.round(local.x - spriteSize.originX) + from.x;
+                const ay = Math.round(local.y - spriteSize.originY) + from.y;
+                const bx = Math.round(mate.x - spriteSize.originX) + to.x;
+                const by = Math.round(mate.y - spriteSize.originY) + to.y;
                 connector(
                     c,
-                    local.x + armX,
-                    local.y - 16 + armY,
-                    mate.x - armX,
-                    mate.y - 16 - armY,
+                    ax,
+                    ay,
+                    bx,
+                    by,
                     '#efcc91',
-                    length > 56,
+                    Math.hypot(local.x - mate.x, local.y - mate.y) > 56,
                 );
                 const age = elapsedMs - joinedAtMs;
                 if (!calm && age < 430) {
@@ -85,16 +107,12 @@ export function createRenderer(canvas) {
                 }
             }
         }
-        characters.length = 0;
-        frame.forEach((pose, id) => characters.push({ pose, index: byId.get(id) }));
         characters.sort((left, right) => left.pose.y - right.pose.y);
-        for (const { pose, index } of characters) {
-            const { x, y, cx, cy, dx, dy, fx, fy } = pose;
+        for (const { pose, index, motion } of characters) {
+            const { x, y, cx, cy, dx, dy } = pose;
             const visual = art.people[index];
-            const facing =
-                Math.abs(fx) > Math.abs(fy) ? (fx < 0 ? 'left' : 'right') : fy < 0 ? 'up' : 'down';
-            const stride = dx || dy ? Math.round(Math.sin(elapsedMs / 75)) : 0;
-            sprite(c, visual.bodies[facing][stride + 1], x, y, spriteSize);
+            sprite(c, visual.bodies[motion.facing][motion.frame + 1], x, y, spriteSize);
+            sprite(c, visual.label, x, y, residentLabelSize);
             directions.forEach((direction, j) => {
                 const active = direction.x * dx + direction.y * dy > 0;
                 c.drawRegion(
@@ -116,6 +134,11 @@ export function createRenderer(canvas) {
             drawCalls: stats.drawCalls,
             vertices: stats.vertices,
             textureUploads: stats.textureUploads,
+            avatarPose: localEntry && {
+                facing: localEntry.motion.facing,
+                frame: localEntry.motion.frame,
+                recipe: residents[0].avatar.id,
+            },
         };
     }
     return {

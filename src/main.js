@@ -8,6 +8,7 @@ import { createPoseView } from './presentation/poses.js';
 import { createVillageCamera } from './presentation/camera.js';
 import { createVillageSound } from './presentation/sound.js';
 import { createRenderer } from './presentation/renderer.js';
+import { prepareResidentAppearance } from './presentation/resident-appearance.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
@@ -20,6 +21,7 @@ const shutdownTimeoutMs = 4500;
 // Only the active lifecycle object holds a host and renderer. A checkpoint is
 // opaque transit data between Worker instances, not a second world or save.
 let current = { phase: 'idle' };
+let residentAppearance;
 function setCurrent(next) {
     current = next;
     document.documentElement.dataset.scene = current.phase;
@@ -100,6 +102,7 @@ function draw(scene, nowMs) {
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
+                    avatars: residentAppearance.map(({ avatar }) => avatar.id),
                     player,
                     portal: scene.camera.project(portals[0].x, portals[0].y),
                     elsewhere: scene.camera.project(portals[1].x, portals[1].y),
@@ -140,7 +143,8 @@ async function startVillage(checkpoint) {
         }
         scene.host = host;
         scene.camera = createVillageCamera(canvas);
-        scene.renderer = createRenderer(canvas);
+        residentAppearance ??= prepareResidentAppearance(residents);
+        scene.renderer = createRenderer(canvas, residentAppearance);
         scene.sound = createVillageSound();
         scene.poses = createPoseView();
         scene.pacer = new FramePacer({ minHz: 60 });
