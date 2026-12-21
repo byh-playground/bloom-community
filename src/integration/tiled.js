@@ -1,31 +1,12 @@
 import { readActions } from './actions.js';
+import { sdkVersion } from './bridge.js';
+import { asset, assetTimeoutMs, check, png, surface, validFace, vector } from './assets.js';
 import { W, H } from '../config.js';
 // Tiled coordinates are local source pixels. Only the final placement uses world pixels.
 const source = 16;
 export const tileSize = 24;
 const scale = tileSize / source;
 const plazaUrl = new URL('../../village/plaza.tmj', import.meta.url);
-const assetTimeoutMs = 8000;
-
-function check(ok, detail) {
-    if (!ok) throw new Error('Invalid village asset: ' + detail);
-}
-
-async function asset(url, signal) {
-    check(url.origin === location.origin, url);
-    const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error' });
-    if (!response.ok) throw new Error(response.status + ' ' + url);
-    return response;
-}
-
-function surface(width, height) {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    return ctx;
-}
 
 // The supported Tiled subset is a finite orthogonal map with one external atlas.
 async function readPlaza(signal) {
@@ -134,10 +115,6 @@ async function readPlaza(signal) {
     return { ground: ground.canvas, layers, blocks, sites: objects('Games') };
 }
 
-function vector(value, size) {
-    return Array.isArray(value) && value.length === size && value.every(Number.isFinite);
-}
-
 // Texture UVs use source pixels. Mesh points and collision bounds are already
 // in world units relative to the north-west corner of the building footprint.
 async function readBuilding(url, signal, left, top) {
@@ -158,59 +135,34 @@ async function readBuilding(url, signal, left, top) {
             left + door[0] + door[2] <= W &&
             top + door[1] + door[3] <= H &&
             (door[0] >= width || door[1] >= depth) &&
-            typeof texture === 'string' &&
-            /^[a-zA-Z0-9_-]+\.png$/.test(texture) &&
             Array.isArray(faces) &&
             faces.length > 0,
         url,
     );
-    const image = await asset(new URL(texture, url), signal);
-    const bitmap = await createImageBitmap(await image.blob());
-    try {
-        let height = 0;
-        const worldFaces = faces.map(({ points, uv, light = 0 }) => {
-            check(
-                Array.isArray(points) &&
-                    points.length === 4 &&
-                    vector(uv, 4) &&
-                    uv[0] >= 0 &&
-                    uv[1] >= 0 &&
-                    uv[2] > 0 &&
-                    uv[3] > 0 &&
-                    uv[0] + uv[2] <= bitmap.width &&
-                    uv[1] + uv[3] <= bitmap.height &&
-                    Number.isFinite(light) &&
-                    light >= 0 &&
-                    light <= 1,
-                url,
-            );
-            const vertices = points.map((point) => {
-                check(vector(point, 3), url);
-                const [x, y, z] = point;
-                height = Math.max(height, z);
-                return [left + x, top + y, z];
-            });
-            return { points: vertices, uv, light };
+    const sheet = await png(url, texture, signal);
+    let height = 0;
+    const worldFaces = faces.map((face) => {
+        check(validFace(face, sheet), url);
+        const points = face.points.map(([x, y, z]) => {
+            height = Math.max(height, z);
+            return [left + x, top + y, z];
         });
-        check(height > 0, url);
-        const sheet = surface(bitmap.width, bitmap.height);
-        sheet.drawImage(bitmap, 0, 0);
-        return {
-            model: {
-                x: left + width / 2,
-                y: top + depth / 2,
-                width,
-                depth,
-                height,
-                faces: worldFaces,
-                texture: sheet.canvas,
-            },
-            door: { x: left + door[0], y: top + door[1], width: door[2], height: door[3] },
-            block: { x: left, y: top, width, height: depth },
-        };
-    } finally {
-        bitmap.close();
-    }
+        return { points, uv: face.uv, light: face.light ?? 0 };
+    });
+    check(height > 0, url);
+    return {
+        model: {
+            x: left + width / 2,
+            y: top + depth / 2,
+            width,
+            depth,
+            height,
+            faces: worldFaces,
+            texture: sheet,
+        },
+        door: { x: left + door[0], y: top + door[1], width: door[2], height: door[3] },
+        block: { x: left, y: top, width, height: depth },
+    };
 }
 
 async function siteData(site) {
@@ -227,10 +179,7 @@ async function siteData(site) {
         const signal = AbortSignal.timeout(assetTimeoutMs);
         const manifest = await (await asset(url, signal)).json();
         check(
-            manifest.version === 2 &&
-                manifest.id === id &&
-                typeof manifest.name === 'string' &&
-                manifest.name.trim() &&
+            manifest.id === id &&
                 typeof manifest.building === 'string' &&
                 /^[a-zA-Z0-9_-]+\.json$/.test(manifest.building),
             url,
@@ -241,22 +190,36 @@ async function siteData(site) {
             left,
             top,
         );
+        if (typeof manifest.name === 'string' && manifest.name.trim())
+            point.name = manifest.name.trim();
         const portal = {
-            id,
-            name: manifest.name,
-            actions: readActions(manifest.actions),
+            ...point,
             x: model.x,
             y: model.y,
             width: model.width,
             height: model.depth,
             signHeight: model.height * 0.4,
             door,
-            previewUrl,
         };
+        const actions = readActions(manifest.actions);
+        if (manifest.version !== 3) portal.error = '지원하지 않는 게임 버전';
+        else if (manifest.sdk !== sdkVersion) portal.error = 'SDK 버전 불일치';
+        else if (
+            typeof manifest.interior !== 'string' ||
+            !/^[a-zA-Z0-9_-]+\.json$/.test(manifest.interior)
+        )
+            portal.error = '실내 정보 오류';
+        else if (!actions.length) portal.error = '사용 가능한 기능 없음';
+        else
+            Object.assign(portal, {
+                previewUrl,
+                actions,
+                interior: new URL(manifest.interior, url).href,
+            });
         return { portal, block, building: { ...model, portal } };
     } catch (error) {
         console.warn('Building unavailable', id, error);
-        return { portal: { ...point, error: true } };
+        return { portal: { ...point, error: '건물 로드 실패' } };
     }
 }
 

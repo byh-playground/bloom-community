@@ -39,7 +39,7 @@ export async function verifyReturn(p) {
     assert.equal(await p.locator('#entryProgress').isVisible(), false);
 }
 
-export async function approachDoor(p) {
+export async function approachDoor(p, name = '소울모리') {
     await resetCamera(p);
     const { door, player } = await stats(p);
     if (player.y < door.y + door.height) await leaveDoor(p);
@@ -73,7 +73,7 @@ export async function approachDoor(p) {
     );
     const { player: atDoor } = await stats(p);
     assert.ok(atDoor.y >= door.y && atDoor.y < door.y + door.height);
-    assert.match(await p.locator('#entryHint').textContent(), /소울모리/);
+    assert.ok((await p.locator('#entryHint').textContent()).includes(name));
 }
 
 export async function waitRoom(p, id) {

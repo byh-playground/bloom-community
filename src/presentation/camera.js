@@ -11,7 +11,10 @@ const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 // Coordinates share the simulation's east/south plane. Elevation is positive up.
 // The viewport owns backing dimensions and smooth follow. The same pinhole basis
 // drives mesh projection, CSS overlays and pointer-to-ground intersections.
-export function createVillageCamera(canvas, indoor = false) {
+export function createVillageCamera(canvas, bounds) {
+    const indoor = !!bounds;
+    const centreX = indoor ? (bounds.left + bounds.right) / 2 : 0;
+    const centreY = indoor ? (bounds.top + bounds.bottom) / 2 : 0;
     const pitch = (indoor ? 48 : 25) * rad,
         sp = Math.sin(pitch),
         cp = Math.cos(pitch);
@@ -68,14 +71,22 @@ export function createVillageCamera(canvas, indoor = false) {
         targetHeight = (height * 0.1 * distance) / (focal * cp - height * 0.1 * sp);
         if (indoor) {
             targetHeight = 0;
-            focal = distance * Math.min(width / 424, height / 415);
+            // Fit the nearer edge as well as the far wall in portrait and landscape.
+            const halfDepth = (bounds.bottom - bounds.top) / 2;
+            const near = distance - halfDepth * cp;
+            focal =
+                near *
+                Math.min(
+                    width / (bounds.right - bounds.left + 24),
+                    height / (2 * halfDepth * sp + 68),
+                );
         }
         updateBasis();
     }
 
     function follow(player, nowMs) {
         if (indoor) {
-            view.follow(480, 290, 0, 0);
+            view.follow(centreX, centreY, 0, 0);
             updateBasis();
             return;
         }

@@ -29,11 +29,11 @@ export class VillageWorld {
     #entryTicks = 0;
     #lockedDoor;
     #visible = true;
-    #indoor;
+    #bounds;
     #destination;
 
-    constructor({ checkpoint, blocks, entrances, indoor }) {
-        this.#indoor = indoor;
+    constructor({ checkpoint, blocks, entrances, bounds }) {
+        this.#bounds = bounds;
         this.#blocks = blocks;
         this.#entrances = entrances;
         this.#poses = (checkpoint?.poses ?? residents.map(startPose)).map((pose) => ({
@@ -67,7 +67,12 @@ export class VillageWorld {
 
     #doorAtPlayer() {
         const { x, y } = this.#poses[0];
-        return this.#entrances.find(({ door }) => contains(door, x, y));
+        return this.#entrances.find(({ door }) =>
+            this.#bounds
+                ? Math.hypot(x - door.x - door.width / 2, y - door.y - door.height / 2) <=
+                  door.width / 2
+                : contains(door, x, y),
+        );
     }
 
     #advanceEntry(events, clock, moved) {
@@ -126,9 +131,7 @@ export class VillageWorld {
             pose.fx = pose.dx / length;
             pose.fy = pose.dy / length;
         }
-        const { left, right, top, bottom } = this.#indoor
-            ? { left: 284, right: 676, top: 133, bottom: 460 }
-            : village.bounds;
+        const { left, right, top, bottom } = this.#bounds ?? village.bounds;
         const x = clamp(pose.x + (pose.dx / length) * distance, left, right);
         const y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
         // Resolve each axis separately so diagonal input slides along walls.
@@ -174,7 +177,7 @@ export class VillageWorld {
                     this.#selected = residentIndex;
                     this.#party ??= residentIndex;
                 } else if (this.#entrances.some((entry) => entry.id === portalId)) {
-                    if (this.#indoor) {
+                    if (this.#bounds) {
                         this.#destination = this.#entrances.find((e) => e.id === portalId).door;
                         this.#lockedDoor = undefined;
                     } else events.push({ type: 'entry-hint', id: portalId });

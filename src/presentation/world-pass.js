@@ -1,5 +1,5 @@
 import { W, H, village, residentScale } from '../config.js';
-import { createHall } from './hall.js';
+
 import { createScenery } from './scenery.js';
 
 // All geometry, including upright actor planes, uses the same near plane.
@@ -182,7 +182,7 @@ function shadeGround(ground, objects) {
     }
 }
 export function createWorldPass(device, map) {
-    const scenery = map.indoor ? createHall(map) : createScenery(map);
+    const scenery = map.indoor ? map.scenery : createScenery(map);
     const objects = [...scenery.objects, ...map.buildings];
     const lamps = objects.filter((o) => o.lamp).map((o) => o.lamp);
     const obstacles = objects.filter((o) => o.height > 32 && o.height < 200);
@@ -221,7 +221,7 @@ export function createWorldPass(device, map) {
         map.indoor ? -2 : -1,
     );
     const groups = [
-        mesh(device, scenery.texture, scenery.objects),
+        ...(scenery.objects.length ? [mesh(device, scenery.texture, scenery.objects)] : []),
         ...map.buildings.map((b) => mesh(device, b.texture, [b])),
     ];
     let uniforms;

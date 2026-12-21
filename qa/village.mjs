@@ -114,7 +114,7 @@ async function turnCamera(p, key) {
 }
 
 async function desktop(address, mode) {
-    const preview = new URL('/bloom-soulmori/?bloomCommunity=1', address).href;
+    const preview = new URL('/bloom-soulmori/?bloomCommunity=2', address).href;
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
     const workers = [];
     const errors = [];
@@ -132,7 +132,7 @@ async function desktop(address, mode) {
             body: `<!doctype html><title>Portal lifecycle fixture</title><button id="fixture-return">마을로</button>
                 <script type="module">
                     import {joinCommunity} from '/src/integration/bridge.js';
-                    const connection = await joinCommunity();
+                    const connection = await joinCommunity({actions:[{id:'equipment',surface:'panel'},{id:'solo',surface:'game'},{id:'multi',surface:'game'}]});
                     const button = document.getElementById('fixture-return');
                     button.dataset.action = connection.action;
                     button.dataset.surface = connection.surface;

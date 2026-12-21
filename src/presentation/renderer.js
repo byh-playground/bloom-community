@@ -180,7 +180,7 @@ export function createRenderer(canvas, residents, map) {
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         map.portals.forEach((portal, i) => {
             if (map.indoor) {
-                const anchor = project(portal.x, portal.y + 34, 0);
+                const anchor = project(portal.x, portal.y + portal.radius + 3, 0);
                 c.drawRegion(art.signs[i], Math.round(anchor.x - 72), Math.round(anchor.y - 2));
                 return;
             }
@@ -251,9 +251,9 @@ export function createRenderer(canvas, residents, map) {
             if (!map.indoor) return pick(camera, map.buildings, characters, x, y);
             const point = camera.worldPoint(x, y);
             const pad = map.portals.find((p) => {
-                const label = camera.project(p.x, p.y + 34, 0);
+                const label = camera.project(p.x, p.y + p.radius + 3, 0);
                 return (
-                    Math.hypot(p.x - point.x, p.y - point.y) <= 34 ||
+                    Math.hypot(p.x - point.x, p.y - point.y) <= p.radius + 3 ||
                     (Math.abs(label.x - x) < 45 && Math.abs(label.y + 8 - y) < 14)
                 );
             });

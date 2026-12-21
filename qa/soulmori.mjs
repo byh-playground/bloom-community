@@ -33,7 +33,7 @@ try {
         });
     });
     let standalone = await page.context().newPage();
-    await standalone.goto(soulmori + '?bloomCommunity=1');
+    await standalone.goto(soulmori + '?bloomCommunity=2');
     await standalone.locator('[data-play]').waitFor();
     assert.equal(await standalone.locator('[data-community-return]').count(), 0);
     const standaloneSave = () =>
@@ -102,7 +102,7 @@ try {
     await page.locator('#game[data-bridge=ready]').waitFor();
     const raid = page
         .frames()
-        .find((f) => /bloom-soulmori\/\?bloomCommunity=1#\/raid\//.test(f.url()));
+        .find((f) => /bloom-soulmori\/\?bloomCommunity=2#\/raid\//.test(f.url()));
     assert.ok(raid, 'existing raid route did not start');
     const run = await raid.evaluate(async () => {
         const { createProgressSave } = await import('/bloom-soulmori/src/progression/storage.js');

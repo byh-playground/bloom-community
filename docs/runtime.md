@@ -75,3 +75,12 @@ BASE_SHA=<기준 커밋 SHA> npm run check:changed
 두 실제 앱을 함께 시험하려면 Community의 Pages 스테이징을 `/bloom-community/`, 소울모리 `npm run build:pages` 결과를 같은 HTTP 서버의 `/bloom-soulmori/`에 둡니다. `node qa/soulmori.mjs http://127.0.0.1:8000/bloom-community/`로 도움말·쇼케이스·장비 관리·싱글 전투·실내 및 광장 복귀, 잘못된 Window의 복귀 무시와 독립 실행 시 같은 도전의 정산 기록을 검증합니다. 이 시나리오에서는 외부 릴레이 접근을 막아 사용 여부만 검사하며 멀티 성능은 측정하지 않습니다.
 
 Windows에서 두 앱의 레이드를 실제 GPU로 확인할 때는 `COMMUNITY_QA_BROWSER`에 Chrome 실행 파일 경로를 지정합니다. 이 경우 Playwright에서 D3D11을 요청합니다. 기본 Chromium의 소프트웨어 렌더링에서는 레이드 진행 대기가 시간 초과될 수 있습니다.
+
+## SDK 확장 및 장애 격리 검수
+
+두 저장소의 Pages 빌드를 같은 호스트에 둔 뒤 실행합니다. 외부 게임 응답은 테스트 브라우저 안에서만 대체됩니다.
+
+```sh
+node qa/extensibility.mjs http://127.0.0.1:8000/bloom-community/
+node qa/lifecycle.mjs http://127.0.0.1:8000/bloom-community/
+```
