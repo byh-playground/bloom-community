@@ -22,7 +22,14 @@ function sessionError(code) {
     return Object.assign(new Error(reason[code] ?? '마을 접속 요청이 거절됐어요.'), { code });
 }
 
-export function createVillageSession({ avatar, onRoster, onSignal, onError, onDisconnect }) {
+export function createVillageSession({
+    avatar,
+    onRoster,
+    onSignal,
+    onTravel,
+    onError,
+    onDisconnect,
+}) {
     const url = endpoint();
     const key = 'bloom-community:seat:' + url;
     let socket;
@@ -96,6 +103,11 @@ export function createVillageSession({ avatar, onRoster, onSignal, onError, onDi
                 }
                 break;
             }
+            case 'travel':
+            case 'travel-cancel':
+            case 'travel-failed':
+                onTravel(packet);
+                break;
             case 'mesh-signal':
                 onSignal(packet);
                 break;

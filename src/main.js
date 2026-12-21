@@ -51,11 +51,14 @@ function openSession() {
         onSignal(packet) {
             current.link?.signal(packet);
         },
+        onTravel: receiveTravel,
         onDisconnect() {
+            cancelTravel();
             current.link?.disconnect();
             if (current.phase === 'village') $('party').textContent = '마을에 다시 연결하는 중…';
         },
         onError(error) {
+            cancelTravel();
             if (current.link) void fail(current, error);
             else if (current.room) $('party').textContent = '마을 연결 끊김';
         },
@@ -92,8 +95,12 @@ function reflectParty(member) {
                 : count > 1
                   ? '접속 ' + count + '명'
                   : '혼자 · AI 주민 ' + (residents.length - 1) + '명';
+    if (current.room) {
+        $('action').hidden = !me?.partner;
+        $('action').disabled = !me?.partner || current.phase !== 'village';
+    }
     $('decline').hidden = !invite || !!current.room || current.phase !== 'village';
-    $('party').textContent = state;
+    $('party').textContent = current.travelNotice ?? state;
     $('action').textContent = me?.partner
         ? '손 놓기'
         : invite
@@ -105,6 +112,7 @@ function reflectParty(member) {
               : '손 놓기';
 }
 function teardownVillage(scene) {
+    clearTimeout(scene.noticeTimer);
     hideEntry();
     cancelAnimationFrame(scene.frame);
     scene.input?.dispose();
@@ -439,8 +447,63 @@ function roomSpawn(checkpoint, { spawn, bounds }) {
     return { ...checkpoint, poses };
 }
 
-async function enterPortal(scene, portal) {
+// Community owns the relationship and travel request. The game chooses the
+// difficulty and reserves seats only after both documents have loaded.
+let trip;
+function reportTravelFailure() {
+    if (current.phase !== 'village') return;
+    const scene = current;
+    scene.travelNotice = '함께 입장하지 못했어요. 다시 시도해 주세요.';
+    reflectParty(scene.member);
+    clearTimeout(scene.noticeTimer);
+    scene.noticeTimer = setTimeout(() => {
+        if (current !== scene) return;
+        scene.travelNotice = null;
+        reflectParty(scene.member);
+    }, 4000);
+}
+function cancelTravel() {
+    if (!trip) return;
+    const interrupted = trip;
+    trip = null;
+    if (activeLaunch?.trip === interrupted) restoreVillage(activeLaunch);
+    else reportTravelFailure();
+}
+function receiveTravel(message) {
+    if (message.type === 'travel-failed') return reportTravelFailure();
+    if (message.type === 'travel-cancel') {
+        if (trip?.key === message.key) cancelTravel();
+        return;
+    }
+    const scene = current;
+    const building = scene.room?.portal ?? scene.portals?.find((p) => p.id === message.game);
+    const pad = building?.actions?.find((p) => p.id === message.action && p.party);
+    if (trip?.key === message.key) return;
+    if (
+        trip ||
+        !selfSeat()?.partner ||
+        scene.phase !== 'village' ||
+        scene.panel ||
+        building?.id !== message.game ||
+        !pad
+    ) {
+        session.send({ type: 'travel-cancel', key: message.key });
+        return;
+    }
+    trip = { key: message.key, slot: message.slot, building };
+    void enterPortal(scene, pad, trip);
+}
+async function enterPortal(scene, portal, travel = null) {
     if (current !== scene || scene.phase !== 'village' || scene.panel) return;
+    if (!travel && portal.party) {
+        if (!session?.roster) return reportTravelFailure();
+        if (selfSeat()?.partner) {
+            hideEntry();
+            if (!session.send({ type: 'travel', game: scene.room.portal.id, action: portal.id }))
+                reportTravelFailure();
+            return;
+        }
+    }
     if (portal.surface === 'panel') {
         hideEntry();
         scene.input.dispose();
@@ -451,7 +514,7 @@ async function enterPortal(scene, portal) {
         openGame(portal, scene);
         return;
     }
-    if (!scene.room) ensureFrame(portal).bridge.prepare();
+    if (!scene.room) ensureFrame(travel?.building ?? portal).bridge.prepare();
     setCurrent(Object.assign(scene, { phase: 'leaving' }));
     teardownVillage(scene);
     try {
@@ -464,6 +527,15 @@ async function enterPortal(scene, portal) {
         await scene.host.close();
         if (current !== scene) return;
         delete document.documentElement.dataset.simulationMode;
+        if (travel) {
+            if (trip !== travel) {
+                discardFrame();
+                await startVillage(scene.checkpoint, scene.room);
+                reportTravelFailure();
+                return;
+            }
+            return openGame(portal, scene, travel);
+        }
         if (!scene.room) {
             return startVillage(null, {
                 portal,
@@ -477,6 +549,10 @@ async function enterPortal(scene, portal) {
         }
         openGame(portal, scene);
     } catch (error) {
+        if (travel) {
+            session?.send({ type: 'travel-cancel', key: travel.key });
+            trip = null;
+        }
         await fail(scene, error);
     }
 }
@@ -491,7 +567,7 @@ $('decline').addEventListener('click', () => {
 });
 $('action').addEventListener('click', () => {
     const scene = current;
-    if (scene.phase !== 'village' || scene.room) return;
+    if (scene.phase !== 'village' || scene.panel) return;
     const me = selfSeat();
     if (me?.partner || session.roster?.seats.some((s) => s.invitedBy === me?.controlSeat))
         session.send({ type: 'leave-party' });
@@ -545,6 +621,11 @@ function bootFrame(slot) {
 function restoreVillage(launch, completed = false) {
     if (activeLaunch !== launch) return;
     const { scene, portal } = launch;
+    const aborted = Boolean(launch.trip && !launch.admitted);
+    if (aborted && trip === launch.trip) {
+        session.send({ type: 'travel-cancel', key: trip.key });
+        trip = null;
+    }
     activeLaunch = null;
     $('game-retry').onclick = null;
     warm.frame.inert = true;
@@ -552,7 +633,8 @@ function restoreVillage(launch, completed = false) {
     delete gamePanel.dataset.surface;
     gamePanel.hidden = true;
     document.documentElement.removeAttribute('data-panel');
-    if (!completed || portal.surface === 'game') {
+    if (!scene.room) discardFrame();
+    else if (!completed || portal.surface === 'game') {
         bootFrame(warm);
         warm.bridge.prepare();
     }
@@ -565,13 +647,17 @@ function restoreVillage(launch, completed = false) {
         scene.host.send({ type: 'visibility', visible: !document.hidden });
         attachInput(scene);
         canvas.focus({ preventScroll: true });
-    } else void startVillage(scene.checkpoint, scene.room);
+    } else
+        void startVillage(scene.checkpoint, scene.room).then(() => {
+            if (aborted) reportTravelFailure();
+        });
 }
 
-function openGame(portal, scene) {
-    const { frame } = ensureFrame(scene.room.portal);
-    frame.title = scene.room.portal.name + ' · ' + portal.name;
-    const launch = { scene, portal };
+function openGame(portal, scene, travel = null) {
+    const building = travel?.building ?? scene.room.portal;
+    const { frame } = ensureFrame(building);
+    frame.title = building.name + ' · ' + portal.name;
+    const launch = { scene, portal, trip: travel };
     activeLaunch = launch;
     const embedded = portal.surface === 'panel';
     if (embedded) {
@@ -585,9 +671,11 @@ function openGame(portal, scene) {
     $('panelTitle').textContent = frame.title;
     $('panelHead').hidden = !embedded;
     gamePanel.hidden = false;
-    warm.bridge.activate(portal.id, portal.surface);
+    const party = travel ? { key: travel.key, slot: travel.slot } : undefined;
+    if (travel && gamePanel.dataset.bridge === 'failed') return restoreVillage(launch);
+    warm.bridge.activate(portal.id, portal.surface, party);
     $('game-retry').onclick = () => {
-        if (activeLaunch !== launch) return;
+        if (activeLaunch !== launch || travel) return;
         bootFrame(warm);
         warm.bridge.activate(portal.id, portal.surface);
     };
@@ -598,6 +686,16 @@ function presentLaunch(launch, state, detail) {
     const { frame } = warm;
     const panel = $('game-connection');
     const ready = state === 'ready';
+    if (launch.trip && !launch.admitted) {
+        if (ready) {
+            launch.admitted = true;
+            session.send({ type: 'travel-ready', key: launch.trip.key });
+            trip = null;
+        } else if (state === 'failed') {
+            queueMicrotask(() => restoreVillage(launch));
+            return;
+        }
+    }
     const stalled = state === 'delayed' || state === 'unresponsive';
     const saving = state === 'closing' || state === 'delayed';
     panel.hidden = ready;
@@ -605,9 +703,14 @@ function presentLaunch(launch, state, detail) {
     if (ready) frame.focus({ preventScroll: true });
     $('panelClose').disabled = !ready;
     $('waitMore').hidden = !stalled;
-    $('game-retry').hidden = state !== 'failed' || launch.closing;
+    $('game-retry').hidden = state !== 'failed' || launch.closing || !!launch.trip;
     $('back').hidden = state === 'closing';
-    $('back').textContent = stalled || launch.closing ? '강제로 돌아가기' : '← 실내로';
+    $('back').textContent =
+        stalled || launch.closing
+            ? '강제로 돌아가기'
+            : launch.scene.room
+              ? '← 실내로'
+              : '← 광장으로';
     const status = {
         connecting: portal.name + ' 연결 중…',
         preloaded: portal.name + ' 준비 중…',

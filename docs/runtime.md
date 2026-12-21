@@ -33,7 +33,7 @@
 
 ## 렌더링 및 GameKit 고정
 
-[GameKit v0.69.7](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.7)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
+[GameKit v0.69.8](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.8)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
 
 지면, 텍스처를 입힌 입체 구조물과 도트 주민은 같은 WebGL2 깊이 버퍼를 씁니다. 주민은 카메라를 향해 서는 평면에서 한 번에 그립니다. 지면의 정적 그림자는 맵을 열 때 계산합니다. 구조물은 재질별로 묶어 올리고 GPU 복사본에 화면 가장자리 흐림과 밝은 부분의 번짐, 비네팅을 적용합니다. 이름표, 키, 커서는 마지막에 그립니다. `?debug=1`의 `data-render-stats`에서 cameraYaw(라디안), occluded, 드로우 수, 정점 수, 텍스처 업로드를 확인합니다. 화면 크기가 달라지면 후처리 텍스처도 다시 준비합니다.
 
@@ -80,7 +80,7 @@ GitHub Pages는 정적 클라이언트를 제공합니다. 운영 채널은 Clou
 
 브라우저가 격리되고 SharedArrayBuffer를 지원하면 공유 메모리로, 그 외에는 Transferable로 Dedicated Worker와 통신합니다. Worker가 시작되지 않으면 오류와 다시 시도를 제공하며 메인 스레드 시뮬레이션으로 전환하지 않습니다. 격리용 Service Worker를 등록하지 않습니다.
 
-게임별 장판은 [Integration](integration.md)의 action과 surface로 연결합니다. 장비와 진행은 소울모리가 같은 출처의 독립 실행과 공유합니다. 멀티 장판은 게임의 기존 온라인 입장 경로를 사용합니다. 마을 파티의 공동 입장과 인증은 포함하지 않습니다.
+게임별 장판은 [Integration](integration.md)의 action과 surface로 연결합니다. 장비와 진행은 소울모리가 같은 출처의 독립 실행과 공유합니다. 플레이어 두 명이 손잡으면 멀티 장판 진입 시 공동 이동합니다. 개인 패널이나 다른 전투가 실행 중인 경우에는 해당 화면을 유지하고 새 공동 이동을 취소합니다. 서버는 두 사람의 준비 완료를 기다리며 연결 종료·손 놓기·실패 또는 55초 초과 시 대기 중인 이동을 정리합니다. 입장 후에는 각자 원래 있던 신전이나 광장으로 돌아옵니다.
 
 ## 반복 검수
 
@@ -109,3 +109,7 @@ Windows에서 두 앱의 레이드를 실제 GPU로 확인할 때는 `COMMUNITY_
 node qa/extensibility.mjs http://127.0.0.1:8000/bloom-community/
 node qa/lifecycle.mjs http://127.0.0.1:8000/bloom-community/
 ```
+
+### 파티 공동 입장 검수
+
+소울모리에서 `npm run build:pages`를 실행하고 `npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8791`로 로컬 Worker를 엽니다. Community에서 `node qa/party.mjs . ../bloom-soulmori/_site`를 실행합니다. 실제 광장과 두 게임 화면에서 손잡기, 단일 장판 진입, 공통 레이드 명단, 각자의 원래 장소 복귀와 파티 해제를 확인합니다.

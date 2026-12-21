@@ -24,7 +24,12 @@ export function readActions(actions) {
                 !name.trim()
             )
                 continue;
-            valid.set(id, { id, name: name.trim(), surface });
+            valid.set(id, {
+                id,
+                name: name.trim(),
+                surface,
+                party: surface === 'game' && item.party === true,
+            });
         }
     }
     return [...valid.values()];
