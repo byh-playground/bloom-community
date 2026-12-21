@@ -45,7 +45,9 @@ function drawTouchRing(c, touchRing, nowMs, color, calm) {
 }
 
 export function createRenderer(canvas, residents, map) {
-    const device = new WebGLDevice(canvas);
+    // Use a single depth sample per pixel. Resolving MSAA at the thin roof
+    // edges produced different coverage even at identical camera poses.
+    const device = new WebGLDevice(canvas, { antialias: false });
     let c, art, mascots, world, lens;
     try {
         c = new VectorContext(device);
