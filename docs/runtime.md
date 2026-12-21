@@ -42,7 +42,7 @@
 
 ## 렌더링 및 GameKit 고정
 
-[GameKit v0.69.9](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.9)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
+[GameKit v0.69.10](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.10)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
 
 지면, 텍스처를 입힌 입체 구조물과 도트 주민은 같은 WebGL2 깊이 버퍼를 씁니다. 주민은 카메라를 향해 서는 평면에서 한 번에 그립니다. 지면의 정적 그림자는 맵을 열 때 계산합니다. 구조물은 재질별로 묶어 올리고 GPU 복사본에 화면 가장자리 흐림과 밝은 부분의 번짐, 비네팅을 적용합니다. 이름표, 키, 커서는 마지막에 그립니다. `?debug=1`의 `data-render-stats`에서 cameraYaw(라디안), occluded, 드로우 수, 정점 수, 텍스처 업로드를 확인합니다. 화면 크기가 달라지면 후처리 텍스처도 다시 준비합니다.
 
