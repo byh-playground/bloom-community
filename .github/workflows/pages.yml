@@ -9,22 +9,52 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: community-pages-${{ github.ref }}
+    cancel-in-progress: false
+
 jobs:
     source:
+        outputs:
+            protocol: ${{ steps.channel.outputs.protocol }}
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: '26'
+                  package-manager-cache: false
+            - id: channel
+              run: node --input-type=module -e "import { CHANNEL_PROTOCOL } from './src/channel.js'; console.log('protocol=' + CHANNEL_PROTOCOL)" >> "$GITHUB_OUTPUT"
             - name: Verify pinned modules and stage runtime
               run: node tools/stage-pages.mjs "$RUNNER_TEMP/community-pages"
             - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
               if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
               with:
                   path: ${{ runner.temp }}/community-pages
+    channel:
+        needs: source
+        uses: byh-playground/bloom-reference/.github/workflows/game-worker.yml@1745732e2c0229d8a7e2cc179de61b26eeddc318
+        with:
+            publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+            health_url: https://bloom-community-mesh.byh-playground.workers.dev/health
+            protocol: ${{ needs.source.outputs.protocol }}
+            transport: vendor/transport.js
+            smoke_script: smoke:channel
+            server_paths: |
+                server/worker.js
+                server/coordinator.js
+                src/channel.js
+                vendor/game-server.js
+                wrangler.toml
+        secrets:
+            CLOUDFLARE_ACCOUNT_ID: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+            CLOUDFLARE_API_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.CLOUDFLARE_API_TOKEN || '' }}
     deploy:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        needs: source
+        needs: channel
         runs-on: ubuntu-latest
         permissions:
             pages: write

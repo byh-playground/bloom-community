@@ -1,3 +1,4 @@
+import { createPlaza } from './plaza.js';
 import { tickTime } from '../../vendor/deterministic.js';
 import { createDeadlineScheduler, createLoop } from '../../vendor/simloop.js';
 import { village } from '../config.js';
@@ -5,6 +6,7 @@ import { writeFrame } from '../frame.js';
 import { VillageWorld } from './world.js';
 
 export function createSimulationRuntime(io, init) {
+    if (init.plaza) return createPlaza(io, init);
     const world = new VillageWorld(init);
     const clock = tickTime(village);
     const publish = () =>

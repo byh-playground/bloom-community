@@ -1,0 +1,12 @@
+name = "bloom-community-mesh"
+main = "server/worker.js"
+workers_dev = true
+compatibility_date = "2026-12-10"
+
+[[durable_objects.bindings]]
+name = "VILLAGE_DIRECTORY"
+class_name = "VillageDirectory"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VillageDirectory"]

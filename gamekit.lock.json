@@ -1,7 +1,7 @@
 {
-    "version": "0.69.6",
-    "tag": "v0.69.6",
-    "distCommit": "f5285872ac89690220f70cba99da9f1965a7cab1",
+    "version": "0.69.7",
+    "tag": "v0.69.7",
+    "distCommit": "3ac080891dd6f18b88c25baf68314a702b93e03b",
     "modules": [
         {
             "file": "audio.js",
@@ -38,6 +38,18 @@
         {
             "file": "simulation-host.js",
             "sha256": "3612e936976a9e49d3efefca4659e1fb22c4c558e23b6ccc4004c59f67b23f1b"
+        },
+        {
+            "file": "transport.js",
+            "sha256": "47e23087f4171e1b12e43cba0fb0abc961fd169f5114f9adacdd6865f7b7aa5f"
+        },
+        {
+            "file": "multiplayer.js",
+            "sha256": "2b981f23c8e2b34c482329224359306fea8b03ca015b492ce7cf6e16079ebac2"
+        },
+        {
+            "file": "game-server.js",
+            "sha256": "076b0cd7ad7eacf6ef2e00b87dd05b8f529ca4830aad78ea59808c209b3cdb37"
         }
     ]
 }

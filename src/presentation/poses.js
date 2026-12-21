@@ -1,6 +1,6 @@
 import { tickTime } from '../../vendor/deterministic.js';
 import { PresentationRuntime, RenderObject } from '../../vendor/interpolation.js';
-import { residents, village } from '../config.js';
+import { residents as defaults, village } from '../config.js';
 import { readFrame } from '../frame.js';
 
 class ResidentPose extends RenderObject {
@@ -15,7 +15,7 @@ class ResidentPose extends RenderObject {
         fy: this.STEP,
     };
 }
-export function createPoseView() {
+export function createPoseView(residents = defaults, revision = 0) {
     const clock = tickTime(village);
     const poses = residents.map(() => ({}));
     const entities = residents.map(({ id }, i) => ({
@@ -32,11 +32,11 @@ export function createPoseView() {
     let tick = -1;
     return {
         receive(bytes, nowMs) {
-            const next = readFrame(bytes, poses);
+            const next = readFrame(bytes, poses, revision);
             if (next <= tick) return;
             tick = next;
             view.capture(
-                { revision: 0, sequence: tick, timeMs: clock.tickToMs(tick), entities },
+                { revision, sequence: tick, timeMs: clock.tickToMs(tick), entities },
                 nowMs,
             );
         },

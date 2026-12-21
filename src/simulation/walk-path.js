@@ -22,7 +22,7 @@ function crosses(a, b, rect) {
     }
     return true;
 }
-const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+const distance = (a, b) => Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
 
 // The walkable area is a rectangle with static rectangular obstacles. Route
 // around visible corners only when the direct walk is blocked.

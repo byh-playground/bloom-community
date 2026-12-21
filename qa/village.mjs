@@ -2,7 +2,6 @@ import {
     approachDoor,
     waitRoom,
     waitStandby,
-    fixtureHTML,
     fixtureState,
     enterHall,
     choosePad,
@@ -12,70 +11,11 @@ import {
     verifyReturn,
 } from './entry.mjs';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
-import { chromium } from 'playwright';
+import { source, listen, launch, readStats, mockClient } from './site.mjs';
 
-const root = resolve(process.argv[2] ?? '.');
-const provider = resolve(process.argv[3] ?? '../bloom-soulmori');
-await readFile(resolve(provider, 'community/hd.json'));
-const headers = {
-    '.js': 'text/javascript',
-    '.css': 'text/css',
-    '.html': 'text/html',
-    '.png': 'image/png',
-    '.tmj': 'application/json',
-    '.tsj': 'application/json',
-    '.json': 'application/json',
-};
-const source = (isolated) =>
-    createServer(async (request, response) => {
-        try {
-            let path = new URL(request.url, 'http://localhost').pathname;
-            if (path === '/') path = '/index.html';
-            const building = path.startsWith('/bloom-soulmori/community/');
-            const folder = building ? resolve(provider, 'community') : root;
-            const file = resolve(
-                folder,
-                building ? path.slice('/bloom-soulmori/community/'.length) : '.' + path,
-            );
-            if (!file.startsWith(folder + sep)) throw new Error('not found');
-            if (isolated) {
-                response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-                response.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
-            }
-            response.setHeader(
-                'Content-Type',
-                headers[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream',
-            );
-            response.end(await readFile(file));
-        } catch {
-            response.writeHead(404).end();
-        }
-    });
 const servers = [source(false), source(true)];
-const addresses = await Promise.all(
-    servers.map(
-        (server) =>
-            new Promise((resolveAddress) =>
-                server.listen(0, '127.0.0.1', () =>
-                    resolveAddress('http://127.0.0.1:' + server.address().port + '/?debug=1'),
-                ),
-            ),
-    ),
-);
-const browser = await chromium.launch({
-    executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
-    args:
-        process.env.COMMUNITY_QA_BROWSER && process.platform === 'win32'
-            ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
-            : ['--enable-unsafe-swiftshader'],
-});
-const readStats = (page) =>
-    page.evaluate(() =>
-        JSON.parse(globalThis.document.documentElement.dataset.renderStats ?? '{}'),
-    );
+const addresses = await Promise.all(servers.map((server) => listen(server)));
+const browser = await launch();
 const ready = (page, mode) =>
     page.waitForFunction((selected) => {
         const data = globalThis.document.documentElement.dataset;
@@ -161,27 +101,6 @@ async function turnCamera(p, key) {
         { cameraYaw, sign: key === 'q' ? 1 : -1 },
     );
     await p.keyboard.up(key);
-}
-
-async function mockClient(p, address) {
-    const preview = new URL('/bloom-soulmori/?bloomCommunity=3', address).href;
-    const body = fixtureHTML('/src/integration/bridge.js', [
-        { id: 'showcase', surface: 'panel' },
-        { id: 'equipment', surface: 'panel' },
-        { id: 'solo', surface: 'game' },
-        { id: 'multi', surface: 'game' },
-    ]);
-    await p.route(preview, (route) =>
-        route.fulfill({
-            contentType: 'text/html',
-            headers: {
-                'Cross-Origin-Embedder-Policy': 'require-corp',
-                'Cross-Origin-Resource-Policy': 'cross-origin',
-            },
-            body,
-        }),
-    );
-    return preview;
 }
 
 async function desktop(address, mode) {

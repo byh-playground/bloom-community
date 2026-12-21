@@ -11,7 +11,14 @@ import { createPoseView } from './presentation/poses.js';
 import { createVillageCamera } from './presentation/camera.js';
 import { createVillageSound } from './presentation/sound.js';
 import { createRenderer } from './presentation/renderer.js';
-import { prepareResidentAppearance } from './presentation/resident-appearance.js';
+import { createVillageSession } from './network/session.js';
+import { createPlazaLink } from './network/plaza-link.js';
+import { AVATAR_CATALOG } from './presentation/avatar-catalog.js';
+import {
+    prepareResidentAppearance,
+    multiplayerAppearance,
+    seatLabels,
+} from './presentation/resident-appearance.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
@@ -26,12 +33,40 @@ const shutdownTimeoutMs = 4500;
 // Only the active lifecycle object holds a host and renderer. A checkpoint is
 // opaque transit data between Worker instances, not a second world or save.
 let current = { phase: 'idle' };
-let residentAppearance;
+let residentAppearance, session;
+function selfSeat() {
+    const roster = session?.roster;
+    return roster?.seats.find((s) => s.controlSeat === roster.you);
+}
+function label(id) {
+    return seatLabels[Number(id.slice(1))].name;
+}
+function openSession() {
+    return createVillageSession({
+        avatar: AVATAR_CATALOG.indexOf(residentAppearance[0].avatar),
+        onRoster(packet) {
+            current.link?.update(packet);
+            if (current.phase === 'village') reflectParty(current.member);
+        },
+        onSignal(packet) {
+            current.link?.signal(packet);
+        },
+        onDisconnect() {
+            current.link?.disconnect();
+            if (current.phase === 'village') $('party').textContent = '마을에 다시 연결하는 중…';
+        },
+        onError(error) {
+            if (current.link) void fail(current, error);
+            else if (current.room) $('party').textContent = '마을 연결 끊김';
+        },
+    });
+}
 function setCurrent(next) {
     current = next;
     document.documentElement.toggleAttribute('data-room', !!current.room);
     document.documentElement.dataset.scene = current.phase;
     if (current.phase !== 'village') delete document.documentElement.dataset.renderStats;
+    $('decline').hidden = true;
     $('action').disabled = current.phase !== 'village' || !!current.room;
     $('action').hidden = !!current.room;
     $('leaveRoom').hidden = !current.room || !['village', 'failed'].includes(current.phase);
@@ -39,13 +74,35 @@ function setCurrent(next) {
     $('retry').hidden = current.phase !== 'failed';
 }
 function reflectParty(member) {
-    if (current.room) {
-        $('party').textContent = member === null ? '혼자' : '파티 2명 · AI 동료';
-        return;
-    }
-    const count = residents.length - 1;
-    $('party').textContent = member === null ? `혼자 · AI 주민 ${count}명` : '파티 2명 · AI 동료';
-    $('action').textContent = member === null ? '손잡기' : '손 놓기';
+    const me = selfSeat(),
+        roster = session?.roster;
+    const count = roster?.seats.filter((s) => !s.away).length ?? 0;
+    const invite = me?.invitedBy;
+    const inviting = roster?.seats.find((s) => s.invitedBy === roster.you);
+    const state = me?.partner
+        ? '파티 2명 · ' + label(me.partner)
+        : invite
+          ? label(invite) + '의 손잡기 요청'
+          : inviting
+            ? label(inviting.controlSeat) + '에게 손을 내밀었어요'
+            : member !== null
+              ? '파티 2명 · AI 동료'
+              : current.room
+                ? '혼자'
+                : count > 1
+                  ? '접속 ' + count + '명'
+                  : '혼자 · AI 주민 ' + (residents.length - 1) + '명';
+    $('decline').hidden = !invite || !!current.room || current.phase !== 'village';
+    $('party').textContent = state;
+    $('action').textContent = me?.partner
+        ? '손 놓기'
+        : invite
+          ? '수락'
+          : inviting
+            ? '취소'
+            : member === null
+              ? '손잡기'
+              : '손 놓기';
 }
 function teardownVillage(scene) {
     hideEntry();
@@ -58,6 +115,11 @@ function teardownVillage(scene) {
 async function fail(scene, error) {
     if (current !== scene) return;
     console.error(error);
+    if (scene.link) {
+        scene.link.close();
+        session.close();
+        session = null;
+    }
     journey.hidden = true;
     canvas.removeAttribute('aria-busy');
     if (activeLaunch?.scene === scene) {
@@ -70,7 +132,9 @@ async function fail(scene, error) {
     setCurrent({ phase: 'failed', checkpoint: scene.checkpoint, room: scene.room });
     $('hint').textContent = scene.room
         ? '실내를 열지 못했어요. 다시 시도하거나 광장으로 돌아가세요.'
-        : '마을을 열지 못했어요. 다시 시도해 주세요.';
+        : error.code && typeof error.code === 'string'
+          ? error.message
+          : '마을을 열지 못했어요. 다시 시도해 주세요.';
     delete document.documentElement.dataset.simulationMode;
     teardownVillage(scene);
     await scene.host?.close();
@@ -121,6 +185,20 @@ document.addEventListener('visibilitychange', () => {
 });
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
+    if (event.type === 'appearance') {
+        const others = event.seats
+            .filter((s) => s.controlSeat !== session.roster?.you)
+            .sort((a, b) => a.index - b.index);
+        scene.people = multiplayerAppearance(residentAppearance, others);
+        scene.renderer.setResidents(scene.people);
+        scene.poses = createPoseView(scene.people, event.revision);
+        scene.lastInput = null;
+        return;
+    }
+    if (event.epoch !== undefined) {
+        scene.link?.handle(event);
+        return;
+    }
     if (event.type === 'destination') scene.destination = event.point;
     if (event.type === 'approach' && !scene.room && scene.phase === 'village') {
         const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
@@ -161,7 +239,12 @@ function draw(scene, nowMs) {
             scene.host.send({ type: 'input', input: command });
             scene.lastInput = command;
         }
-        for (const selection of selections) scene.host.send({ type: 'select', ...selection });
+        for (const selection of selections) {
+            if (!scene.room && selection.residentIndex >= residents.length) {
+                const target = scene.people[selection.residentIndex];
+                if (target) session.send({ type: 'invite', to: target.id });
+            } else scene.host.send({ type: 'select', ...selection });
+        }
         scene.host.readFrame((bytes) => scene.poses.receive(bytes, nowMs));
         if (scene.poses.tick >= 0) {
             const view = scene.poses.frame(nowMs);
@@ -185,6 +268,7 @@ function draw(scene, nowMs) {
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
+                    mesh: scene.link?.debug(),
                     destination: scene.destination ?? null,
                     room: scene.room?.portal.id ?? null,
                     pads: scene.room
@@ -197,17 +281,23 @@ function draw(scene, nowMs) {
                           }))
                         : [],
                     cameraYaw: scene.camera.yaw,
-                    avatars: residentAppearance.map(({ avatar }) => avatar.id),
+                    avatars: scene.people.map(({ avatar }) => avatar.id),
                     player,
                     door: gate?.door,
                     portal: gate && scene.camera.project(gate.x, gate.y, gate.signHeight),
-                    residents: residents.slice(1).map(({ id }) => {
+                    residents: scene.people.slice(1).map(({ id }) => {
                         const pose = view.sample(id, 0);
-                        return scene.camera.project(pose.x, pose.y, village.selectionOffsetYPx);
+                        return {
+                            id,
+                            pose,
+                            ...scene.camera.project(pose.x, pose.y, village.selectionOffsetYPx),
+                        };
                     }),
                     elsewhere: lot && scene.camera.project(lot.x, lot.y),
                     teammate:
-                        scene.member === null ? null : view.sample(residents[scene.member].id, 0),
+                        scene.member === null
+                            ? null
+                            : view.sample(scene.people[scene.member]?.id, 0),
                     audio: audio?.state,
                     feedback: audio?.bySound,
                     ...stats,
@@ -263,6 +353,8 @@ async function startVillage(checkpoint, room = null) {
                     ? 'shared'
                     : 'transfer',
             init: {
+                plaza: !room,
+                debug,
                 checkpoint,
                 bounds: map.bounds,
                 blocks: map.blocks,
@@ -284,16 +376,33 @@ async function startVillage(checkpoint, room = null) {
         if (document.hidden) host.send({ type: 'visibility', visible: false });
         scene.camera = createVillageCamera(canvas, map.bounds);
         residentAppearance ??= prepareResidentAppearance(residents);
+        scene.people = residentAppearance;
         scene.renderer = createRenderer(canvas, residentAppearance, map);
         scene.sound = createVillageSound();
         scene.poses = createPoseView();
+        if (!room) {
+            session ??= openSession();
+            scene.link = createPlazaLink({
+                session,
+                worker: host,
+                onError: (error) => void fail(scene, error),
+            });
+            const spawn = checkpoint && {
+                x: checkpoint.poses[0].x,
+                y: checkpoint.poses[0].y,
+                party: checkpoint.party,
+                selected: checkpoint.selected,
+            };
+            await session.join(spawn);
+            if (current !== scene) return;
+        }
         scene.pacer = new FramePacer({ minHz: 60 });
         attachInput(scene);
         setCurrent(Object.assign(scene, { phase: 'village' }));
+        reflectParty(scene.member);
         if (checkpoint) canvas.focus({ preventScroll: true });
         document.documentElement.dataset.simulationMode = host.mode;
         if (room) {
-            reflectParty(scene.member);
             $('hint').textContent =
                 `장판을 누르거나 위에 ${village.entryDelayMs / 1000}초간 서세요`;
         } else $('hint').innerHTML = uiHint;
@@ -347,6 +456,11 @@ async function enterPortal(scene, portal) {
     teardownVillage(scene);
     try {
         scene.checkpoint = await stopAndExport(scene);
+        if (scene.link) {
+            scene.link.close();
+            scene.link = null;
+            session.away();
+        }
         await scene.host.close();
         if (current !== scene) return;
         delete document.documentElement.dataset.simulationMode;
@@ -371,10 +485,18 @@ $('leaveRoom').addEventListener('click', () => {
     else if (current.room && current.phase === 'village')
         void enterPortal(current, { surface: 'exit' });
 });
+$('decline').addEventListener('click', () => {
+    if (selfSeat()?.invitedBy) session.send({ type: 'leave-party' });
+    canvas.focus({ preventScroll: true });
+});
 $('action').addEventListener('click', () => {
     const scene = current;
     if (scene.phase !== 'village' || scene.room) return;
-    scene.host.send({ type: 'party', attached: scene.member === null });
+    const me = selfSeat();
+    if (me?.partner || session.roster?.seats.some((s) => s.invitedBy === me?.controlSeat))
+        session.send({ type: 'leave-party' });
+    else if (me?.invitedBy) session.send({ type: 'invite', to: me.invitedBy });
+    else scene.host.send({ type: 'party', attached: scene.member === null });
     canvas.focus({ preventScroll: true });
 });
 
