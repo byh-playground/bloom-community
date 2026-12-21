@@ -129,10 +129,11 @@ function materials(random) {
     );
     const hill = patch(128, 64, () => {
         for (let i = 0; i < 128; i++) {
-            const z = 20 + 6 * Math.sin(i * 0.098) + 3 * Math.sin(i * 0.155) + random() * 0.55;
+            const phase = (i * Math.PI * 2) / 127;
+            const z = 20 + 6 * Math.sin(phase * 2) + 3 * Math.sin(phase * 3) + random() * 0.55;
             rect(i, z, 1, 64, '#7aa9a8');
-            rect(i, 32 + 6 * Math.sin(i * 0.098 + 2) + random(), 1, 64, '#508c84');
-            rect(i, 45 + 4 * Math.sin(i * 0.16) + random() * 2, 1, 64, '#356b67');
+            rect(i, 32 + 6 * Math.sin(phase * 2 + 2) + random(), 1, 64, '#508c84');
+            rect(i, 45 + 4 * Math.sin(phase * 3) + random() * 2, 1, 64, '#356b67');
         }
     });
     return { texture, beam, brass, cap, glass, plank, stalls, crowns, bush, flowers, hill };
@@ -269,8 +270,11 @@ export function createScenery(map) {
         const w = large ? 44 : 22;
         const o = object(x, y, w, 8, w * 0.6);
         const uv = large ? m.bush : m.flowers[Math.floor(random() * 3)];
-        sprite(o, uv, 0, w, w * 0.6);
-        sprite(o, uv, 0, w * 0.8, w * 0.53, Math.PI / 2);
+        // Neighbouring hedges can be wider than a tile. Vary the crossed
+        // planes by position, so they intersect along a line, never a sheet.
+        const angle = 0.24 * Math.sin(x + y);
+        sprite(o, uv, 0, w, w * 0.6, angle);
+        sprite(o, uv, 0, w * 0.8, w * 0.53, angle + Math.PI / 2);
         objects.push(o);
     }
     // The bottom centre tile of each Tiled stamp is its ground anchor.
@@ -299,19 +303,20 @@ export function createScenery(map) {
         }
     }
     // Outlying trees and distant ridges are scenery only, outside the walkable map.
+    const span = 510; // Adjacent mountain panels share only their edge.
     for (const sign of [-1, 1]) {
         for (let x = -180; x <= W + 180; x += 56) {
             tree(x, sign < 0 ? -50 - random() * 55 : H + 45 + random() * 55, true);
         }
         for (let y = 0; y < H; y += 52) tree(sign < 0 ? -50 : W + 50, y, true);
-        for (let x = -400; x < W + 600; x += 450) {
-            const h = object(x, sign < 0 ? -320 : H + 320, 510, 4, 245);
-            sprite(h, m.hill, -10, 510, 255);
+        for (let x = -400; x < W + 600; x += span) {
+            const h = object(x, sign < 0 ? -320 : H + 320, span, 4, 245);
+            sprite(h, m.hill, -10, span, 255);
             objects.push(h);
         }
-        for (let y = -200; y < H + 400; y += 450) {
-            const h = object(sign < 0 ? -320 : W + 320, y, 4, 510, 245);
-            sprite(h, m.hill, -10, 510, 255, Math.PI / 2);
+        for (let y = -200; y < H + 400; y += span) {
+            const h = object(sign < 0 ? -320 : W + 320, y, 4, span, 245);
+            sprite(h, m.hill, -10, span, 255, Math.PI / 2);
             objects.push(h);
         }
     }

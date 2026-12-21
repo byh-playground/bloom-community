@@ -24,36 +24,61 @@ const vertex = `#version 300 es
 in vec3 a_position;
 in vec2 a_uv;
 in vec3 a_material;
+in vec4 a_bounds;
+flat out vec4 bounds;
 out vec2 uv;
 out vec3 world;
 flat out vec3 material;
 ${projection}
 void main(){
-    world=a_position;uv=a_uv;material=a_material;
+    world=a_position;uv=a_uv;material=a_material;bounds=a_bounds;
     gl_Position=projectWorld(world);
 }`;
 const fragment = `#version 300 es
 precision highp float;
-uniform sampler2D u_tex;
+uniform highp sampler2D u_tex;
+flat in vec4 bounds;
 uniform vec4 u_focus;
 in vec2 uv;
 in vec3 world;
 flat in vec3 material;
 out vec4 frag;
+
+// Clamp each tap inside its atlas rectangle. A rotated face can otherwise
+// borrow a transparent gutter or the colour of the adjacent roof tile.
+vec4 sampleFace(vec2 p,vec2 size){
+    return textureLod(u_tex,clamp(p,bounds.xy,bounds.zw)/size,0.);
+}
+vec4 filterFace(vec2 coord){
+    vec2 size=vec2(textureSize(u_tex,0));
+    vec2 p=coord*size;
+    vec2 dx=dFdx(p),dy=dFdy(p);
+    vec2 footprint=abs(dx)+abs(dy);
+    // Magnified pixels keep a flat centre. Blend only over the projected edge.
+    vec2 centre=floor(p)+.5;
+    vec2 width=clamp(footprint,vec2(.68),vec2(1.));
+    vec2 sharp=centre+sign(p-centre)*max((abs(p-centre)-.5)/width+.5,0.);
+    if(max(footprint.x,footprint.y)<=.64)return sampleFace(sharp,size);
+    // Oblique and distant surfaces cover multiple texels per screen pixel.
+    vec2 spread=.29*smoothstep(vec2(.64),vec2(1.6),footprint);
+    vec2 a=(dx+dy)*spread,b=(dx-dy)*spread;
+    return .25*(sampleFace(sharp+a,size)+sampleFace(sharp-a,size)+
+                sampleFace(sharp+b,size)+sampleFace(sharp-b,size));
+}
 void main(){
     float depth=1./gl_FragCoord.w;
     bool ground=material.z<0.;
     bool meadow=ground && (min(uv.x,uv.y)<0. || max(uv.x,uv.y)>1.);
-    vec4 tex=texture(u_tex,meadow?fract(uv*7.)*.06:uv);
+    vec4 tex=filterFace(uv);
     if(tex.a<.48 && !meadow) discard;
-    vec3 c=tex.rgb;
+    vec3 c=tex.rgb/max(tex.a,.001);
     if(ground){
         // Remap the original moonlit paving and turf to sunlit ochre and grass.
         float turf=smoothstep(-.002,.055,c.g-c.b);
         vec3 paving=c*vec3(2.05,1.47,1.05)+vec3(.14,.07,.025);
         vec3 grass=c*vec3(1.98,2.30,.76)+vec3(.065,.09,.025);
         vec2 border=min(uv,1.-uv)*vec2(960.,552.);
-        float blades=fract(sin(dot(floor(world.xy*.33),vec2(12.9898,78.233)))*43758.5453);
+        float blades=.5+.25*sin(world.x*.42)+.25*cos(world.y*.35);
         vec3 distant=vec3(.355,.566,.227)+blades*.044;
         c=mix(distant,mix(paving,grass,turf),smoothstep(0.,24.,min(border.x,border.y)));
         c*=.96+.04*sin(.067*world.x+.03*world.y);
@@ -97,12 +122,23 @@ function mesh(device, texture, objects, ground = false) {
             for (const i of [0, 1, 2, 0, 2, 3]) {
                 const u = (x + (i === 1 || i === 2 ? w : 0)) / texture.width;
                 const v = (y + (i >= 2 ? h : 0)) / texture.height;
-                vertices.push(...points[i], u, v, value, light, ground ? -1 : 1);
+                vertices.push(
+                    ...points[i],
+                    u,
+                    v,
+                    value,
+                    light,
+                    ground ? -1 : 1,
+                    x + 0.5,
+                    y + 0.5,
+                    x + w - 0.5,
+                    y + h - 0.5,
+                );
             }
         }
     const data = new Float32Array(vertices);
     const buffer = device.createVertexBuffer({ capacityBytes: data.byteLength });
-    const tex = device.createTexture(texture, { filter: 'nearest' });
+    const tex = device.createTexture(texture, { filter: 'linear' });
     let generation = -1;
     return {
         draw(pipeline, uniforms) {
@@ -113,7 +149,7 @@ function mesh(device, texture, objects, ground = false) {
             device.draw({
                 pipeline,
                 buffer,
-                count: data.length / 8,
+                count: data.length / 12,
                 depth: true,
                 textures: [tex],
                 uniforms,
@@ -153,11 +189,12 @@ export function createWorldPass(device, map) {
     const pipeline = device.createPipeline({
         vertex,
         fragment,
-        stride: 32,
+        stride: 48,
         attributes: [
             { name: 'a_position', size: 3, offset: 0 },
             { name: 'a_uv', size: 2, offset: 12 },
             { name: 'a_material', size: 3, offset: 20 },
+            { name: 'a_bounds', size: 4, offset: 32 },
         ],
         uniforms: { ...viewLayout, u_tex: '1i', u_focus: '4f' },
     });

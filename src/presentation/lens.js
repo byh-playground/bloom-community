@@ -18,7 +18,10 @@ void main(){
     radius.y=-radius.y;
     soft+=texture(scene,uv+radius).rgb+texture(scene,uv-radius).rgb;
     soft*=.25;
-    vec3 c=mix(raw,soft,.72*edge);
+    // Reuse the four lens taps for high-contrast silhouettes only.
+    float contrast=length(raw-soft);
+    float coverage=.38*smoothstep(.06,.4,contrast);
+    vec3 c=mix(raw,soft,mix(coverage,.72,edge));
     vec3 glow=max(soft-.71,vec3(0.));
     c+=glow*vec3(.32,.24,.16);
     vec2 q=uv-.5;
