@@ -55,7 +55,7 @@ async function enter(first, second, id, path, address) {
             const view = await readStats(peer.page);
             assert.equal(view.handLinks, 0);
             assert.deepEqual(view.hall.ready, []);
-            assert.deepEqual(view.pads.map((p) => p.id).sort(), ['exit', 'ready']);
+            assert.deepEqual(view.pads.map((p) => p.id).sort(), ['exit', 'ready', 'showcase']);
             assert.equal(
                 new URL(await peer.page.locator('#game iframe').getAttribute('src'), address)
                     .pathname,
@@ -70,6 +70,23 @@ async function enter(first, second, id, path, address) {
 }
 
 async function duel(players) {
+    const [first, second] = players;
+    await choosePad(first.page, 'ready');
+    await first.page.waitForFunction(
+        () =>
+            JSON.parse(globalThis.document.documentElement.dataset.renderStats).hall.ready
+                .length === 1,
+    );
+    await choosePad(first.page, 'showcase');
+    await first.page
+        .locator('#game[data-action=showcase][data-bridge=ready] iframe')
+        .waitFor({ timeout: 45000 });
+    await first.game.locator('[data-community-showcase] iframe').waitFor();
+    assert.deepEqual((await readStats(second.page)).hall.ready, []);
+    await first.page.locator('#panelClose').click();
+    await waitStandby(first.page);
+    assert.equal(await first.game.locator('[data-community-showcase]').count(), 0);
+    console.log('Showcase opened, cleared only its player’s readiness and released the preview');
     await Promise.all(players.map(({ page }) => choosePad(page, 'ready')));
     await Promise.all(
         players.map(async ({ page }) => {

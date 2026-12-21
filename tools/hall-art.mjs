@@ -118,7 +118,39 @@ const symbols = [
         '....ww....',
         '..........',
     ],
+    [
+        '..........',
+        'wwwwwwwwww',
+        'w........w',
+        'w..yy....w',
+        'w..yyyy..w',
+        'w..yyyy..w',
+        'w..yy....w',
+        'w........w',
+        'wwwwwwwwww',
+        '...wwww...',
+    ],
 ];
+export function writeHallIcons() {
+    image(
+        'icons',
+        symbols.length * 12,
+        12,
+        (put) =>
+            symbols.forEach((sprite, i) =>
+                sprite.forEach((row, y) =>
+                    [...row].forEach((v, x) =>
+                        put(
+                            i * 12 + x + 1,
+                            y + 1,
+                            v === 'w' ? 0xfff9e4 : v === 'y' ? 0xf8af37 : null,
+                        ),
+                    ),
+                ),
+            ),
+        2,
+    );
+}
 export function createHallArt() {
     const material = new Map();
     function tile(name, w, h, pixel) {
@@ -238,24 +270,7 @@ export function createHallArt() {
             },
             2,
         );
-        image(
-            'icons',
-            symbols.length * 12,
-            12,
-            (put) =>
-                symbols.forEach((sprite, i) =>
-                    sprite.forEach((row, y) =>
-                        [...row].forEach((v, x) =>
-                            put(
-                                i * 12 + x + 1,
-                                y + 1,
-                                v === 'w' ? 0xfff9e4 : v === 'y' ? 0xf8af37 : null,
-                            ),
-                        ),
-                    ),
-                ),
-            2,
-        );
+        writeHallIcons();
         await save('interior', {
             version: 1,
             bounds,

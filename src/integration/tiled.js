@@ -214,7 +214,17 @@ async function siteData(site) {
             !/^[a-zA-Z0-9_-]+\.json$/.test(manifest.interior)
         )
             portal.error = '실내 정보 오류';
-        else if (!actions.length) portal.error = '사용 가능한 기능 없음';
+        else if (
+            !actions.some((a) => a.id === 'showcase' && a.surface === 'panel') ||
+            (manifest.rooms !== undefined &&
+                (!Array.isArray(manifest.rooms) ||
+                    !manifest.rooms.length ||
+                    manifest.rooms.some(
+                        (room) =>
+                            !Array.isArray(room?.actions) || !room.actions.includes('showcase'),
+                    )))
+        )
+            portal.error = '쇼케이스 설정 필요';
         else
             Object.assign(portal, {
                 previewUrl,

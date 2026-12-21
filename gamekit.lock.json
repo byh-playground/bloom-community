@@ -1,7 +1,7 @@
 {
-    "version": "0.69.10",
-    "tag": "v0.69.10",
-    "distCommit": "3234053de74dc17e1a2860025b8ba3bde3de446d",
+    "version": "0.69.11",
+    "tag": "v0.69.11",
+    "distCommit": "8067763eb61a6b61a86c84af6cf31cfacaa3330b",
     "modules": [
         {
             "file": "audio.js",
@@ -45,7 +45,7 @@
         },
         {
             "file": "multiplayer.js",
-            "sha256": "474837ce62b959eef41c835da9601fffc5a084708be05e6377340b38d177fa4e"
+            "sha256": "48c077deec9357893c235972791ea0d24a3b0f6c958832acf0342ea3a3c3cbca"
         },
         {
             "file": "game-server.js",

@@ -19,7 +19,7 @@ const gameId = 'test-game',
 const root = new URL('/test-game/', address);
 const sdk = new URL('src/integration/bridge.js', address);
 const actions = [
-    { id: 'weave', name: '직조', surface: 'panel' },
+    { id: 'showcase', name: '쇼케이스', surface: 'panel' },
     { id: 'fuse', name: '융합', surface: 'panel' },
     { id: 'trade', name: '교환', surface: 'panel' },
     { id: 'glide', name: '활공', surface: 'game' },
