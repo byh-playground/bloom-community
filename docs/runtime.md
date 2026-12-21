@@ -137,4 +137,12 @@ node qa/duel.mjs . ../bloom-soulmori/_site ../rally-frontier/_site takraw ../blo
 node qa/duel.mjs . ../bloom-soulmori/_site ../rally-frontier/_site janggimori ../bloom-janggimori/dist
 ```
 
-`qa/local.mjs`에서도 쌀콩팡 폴더 뒤에 `takraw ../bloom-takraw janggimori ../bloom-janggimori/dist`처럼 종목 ID와 폴더를 이어서 지정할 수 있습니다. 제공하지 않은 게임은 로컬에서만 이용할 수 없습니다.
+`qa/local.mjs`에서도 쌀콩팡 폴더 뒤에 `takraw ../bloom-takraw janggimori ../bloom-janggimori/dist pinmori ../pinmori`처럼 종목 ID와 폴더를 이어서 지정할 수 있습니다. 제공하지 않은 게임은 로컬에서만 이용할 수 없습니다.
+
+### 핀모리 전용 원정
+
+핀모리 루트에서 `npm run prepare:relay` 후 `npx wrangler dev --local --ip 127.0.0.1 --port 8793`을 실행합니다. 커뮤니티 루트에서 아래 명령으로 쇼케이스의 시뮬레이션 진행과 닫기, 두 명의 전용 원정 입장, 같은 방 복귀와 준비 초기화를 검사합니다.
+
+```sh
+node qa/pinmori.mjs . ../bloom-soulmori/_site ../rally-frontier/_site pinmori ../pinmori
+```
