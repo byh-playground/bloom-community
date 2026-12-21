@@ -29,6 +29,7 @@ export class VillageWorld {
     #bounds;
     #path = [];
     #marker = null;
+    #approach;
 
     constructor({ checkpoint, blocks, entrances, bounds }) {
         this.#bounds = bounds;
@@ -186,6 +187,7 @@ export class VillageWorld {
                     const entry = this.#entrances.find((e) => e.id === portalId);
                     const target = entry
                         ? {
+                              portalId: entry.id,
                               x: entry.door.x + entry.door.width / 2,
                               y: entry.door.y + entry.door.height / 2,
                           }
@@ -206,6 +208,35 @@ export class VillageWorld {
             if (this.#party !== before) events.push({ type: 'party', member: this.#party });
         }
         return events;
+    }
+
+    // A click gives an explicit destination. With direct controls only warm a
+    // door in the immediate path, never every nearby building.
+    #updateApproach(events, player, marker) {
+        let entry;
+        if (this.#visible && !this.#bounds) {
+            entry = marker?.portalId ?? this.#doorAtPlayer()?.id;
+            if (!entry && !marker && (player.dx || player.dy)) {
+                entry = this.#entrances.find(({ door }) => {
+                    const dx = door.x + door.width / 2 - player.x;
+                    const dy = door.y + door.height / 2 - player.y;
+                    const ahead = dx * player.fx + dy * player.fy;
+                    const lateral = Math.abs(dx * player.fy - dy * player.fx);
+                    return (
+                        ahead > 0 &&
+                        ahead <= village.speedPxPerSecond &&
+                        lateral <=
+                            (door.width * Math.abs(player.fy) + door.height * Math.abs(player.fx)) /
+                                2
+                    );
+                })?.id;
+            }
+        }
+        if (entry === this.#lockedDoor?.id) entry = undefined;
+        if (entry !== this.#approach) {
+            this.#approach = entry;
+            events.push({ type: 'approach', id: entry });
+        }
     }
 
     advance(clock) {
@@ -236,6 +267,7 @@ export class VillageWorld {
         this.#poses.forEach((pose, i) =>
             this.#stepActor(pose, inputs[i], distance, i === 0 && !!waypoint),
         );
+        this.#updateApproach(events, player, marker);
         this.#advanceEntry(events, clock, player.x !== oldX || player.y !== oldY);
         if (this.#party !== null) {
             const mate = this.#poses[this.#party];

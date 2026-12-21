@@ -88,12 +88,62 @@ export async function waitRoom(p, id) {
     );
 }
 
-export async function enterHall(p) {
+export async function waitStandby(p) {
+    await p
+        .locator('#game[hidden][data-bridge=standby] iframe')
+        .waitFor({ state: 'attached', timeout: 15000 });
+    assert.equal(await p.locator('#game iframe').count(), 1);
+    assert.equal(await p.locator('#game iframe').isVisible(), false);
+}
+
+// Serve only the client document. Each activation creates its own UI and
+// cleanup through the real SDK. Tokens distinguish a reload from a DOM swap.
+export function fixtureHTML(sdk, actions) {
+    return `<!doctype html><title>Standby fixture</title><body><script type="module">
+        import {joinCommunity} from ${JSON.stringify(sdk)};
+        const state=document.body.dataset;
+        state.document=crypto.randomUUID();
+        state.activations='0';
+        joinCommunity({
+            actions:${JSON.stringify(actions)},
+            prepare:()=>{state.prepared='true'},
+            activate:async connection=>{
+                state.activations=String(Number(state.activations)+1);
+                const button=document.createElement('button');
+                button.id='fixture-return';
+                button.dataset.action=connection.action;
+                button.dataset.surface=connection.surface;
+                button.dataset.launch=connection.launchId;
+                button.textContent=connection.action+'/'+connection.surface;
+                button.onclick=connection.requestReturn;
+                document.body.append(button);
+                connection.onDeactivate(()=>button.remove());
+                if(connection.surface==='panel')connection.onClose(connection.requestReturn);
+                connection.ready();
+            }
+        });
+    </script>`;
+}
+
+export async function fixtureState(p) {
+    const frame = p.locator('#game iframe');
+    return frame.evaluate((el) => {
+        const { document: token, activations, prepared } = el.contentDocument.body.dataset;
+        return {
+            token,
+            activations: Number(activations),
+            prepared: prepared === 'true',
+            buttons: el.contentDocument.querySelectorAll('button').length,
+        };
+    });
+}
+
+export async function enterHall(p, { standby = true } = {}) {
     await approachDoor(p);
     // Holding W against the wall must still allow entry.
     await waitRoom(p, 'soulmori');
     await p.keyboard.up('w');
-    assert.equal(await p.locator('#game iframe').count(), 0);
+    if (standby) await waitStandby(p);
 }
 
 export async function choosePad(p, id) {
@@ -109,8 +159,9 @@ export async function enterGame(p, id = 'solo') {
     await p.locator('#game[data-surface=game] iframe').waitFor({ timeout: 10000 });
 }
 
-export async function verifyHallReturn(p) {
-    await p.locator('#game iframe').waitFor({ state: 'detached' });
+export async function verifyHallReturn(p, { standby = true } = {}) {
+    await p.locator('#game').waitFor({ state: 'hidden' });
+    if (standby) await waitStandby(p);
     await waitRoom(p, 'soulmori');
     const { tick } = await stats(p);
     await p.waitForFunction(
@@ -123,7 +174,8 @@ export async function verifyHallReturn(p) {
         tick,
         { timeout: 5000 },
     );
-    assert.equal(await p.locator('#game iframe').count(), 0);
+    assert.equal(await p.locator('#game').isVisible(), false);
+    if (standby) await waitStandby(p);
     assert.equal(await p.locator('#entryProgress').isVisible(), false);
 }
 

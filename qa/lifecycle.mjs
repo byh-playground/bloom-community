@@ -4,18 +4,20 @@ import { choosePad, enterHall, verifyHallReturn, waitRoom } from './entry.mjs';
 
 const address = process.argv[2];
 if (!address) throw Error('Usage: node qa/lifecycle.mjs http://127.0.0.1:PORT/bloom-community/');
-const entry = new URL('../bloom-soulmori/?bloomCommunity=2', address).href;
+const entry = new URL('../bloom-soulmori/?bloomCommunity=3', address).href;
 const sdk = new URL('src/integration/bridge.js', address).href;
 
-// Only replace the game's entry document. The hall, host and v2 client use production code.
+// Only replace the game's entry document. The hall, host and v3 client use production code.
 async function fixture(sdk, scenario) {
     const { joinCommunity } = await import(sdk);
     const { parent, location, document } = globalThis;
+    const data = document.body.dataset;
+    data.documentId = crypto.randomUUID();
     if (scenario === 'old-client') {
         parent.postMessage(
             {
                 channel: 'bloom.community.lifecycle',
-                version: 1,
+                version: 2,
                 type: 'ready',
                 bootId: crypto.randomUUID(),
             },
@@ -23,30 +25,46 @@ async function fixture(sdk, scenario) {
         );
         return;
     }
-    if (scenario === 'no-pong')
-        globalThis.addEventListener('message', (event) => {
-            if (event.data?.type !== 'ping') return;
-            if (document.body.dataset.replyOnce) {
-                delete document.body.dataset.replyOnce;
-                return;
-            }
-            event.stopImmediatePropagation();
-            document.body.textContent = 'ping';
-        });
-    const actions = [{ id: 'equipment', surface: 'panel' }];
+    globalThis.addEventListener('message', (event) => {
+        if (data.scenario !== 'no-pong' || event.data?.type !== 'ping') return;
+        if (data.replyOnce) {
+            delete data.replyOnce;
+            return;
+        }
+        event.stopImmediatePropagation();
+        document.body.textContent = 'ping';
+    });
+    const actions = [
+        { id: 'equipment', surface: 'panel' },
+        { id: 'showcase', surface: 'panel' },
+        { id: 'multi', surface: 'game' },
+    ];
     if (scenario !== 'unsupported') actions.push({ id: 'solo', surface: 'game' });
-    const connection = await joinCommunity({ actions }).catch((error) => {
-        if (scenario !== 'unsupported') throw error;
-        document.body.textContent = error.message;
+    joinCommunity({
+        actions,
+        prepare() {
+            if (scenario === 'prepare-error') throw Error('Fixture preparation failure');
+            data.prepared = String(Number(data.prepared ?? 0) + 1);
+        },
+        async activate(connection) {
+            data.action = connection.action;
+            data.launchId = connection.launchId;
+            if (data.scenario === 'early-return') return connection.requestReturn();
+            if (data.scenario === 'startup') return;
+            if (connection.surface === 'panel') {
+                connection.onDeactivate(() => {
+                    data.aborted = String(connection.signal.aborted);
+                    delete data.action;
+                });
+                connection.onClose(() => {
+                    if (data.scenario !== 'stalled-close') return connection.requestReturn();
+                    document.body.textContent += 'saving';
+                    return new Promise(() => {});
+                });
+            }
+            connection.ready();
+        },
     });
-    if (!connection) return;
-    if (scenario === 'early-return') return connection.requestReturn();
-    if (scenario === 'startup') return;
-    connection.onClose(() => {
-        document.body.textContent += 'saving';
-        return new Promise(() => {});
-    });
-    connection.ready();
 }
 
 const browser = await chromium.launch({
@@ -65,40 +83,77 @@ try {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.clock.install();
-    await page.goto(address + '?debug=1');
-    await waitRoom(page, null);
-    await enterHall(page);
     const state = (name) => page.locator(`#game[data-bridge="${name}"]`).waitFor();
     const back = page.locator('#back');
-    const body = page.frameLocator('#game iframe').locator('body');
-    async function launch(scenario, pad = 'solo') {
-        await page.route(
-            entry,
-            (route) =>
-                route.fulfill({
-                    contentType: 'text/html',
-                    body: `<script type="module">await (${fixture})(${JSON.stringify(sdk)}, "${scenario}")</script><body>`,
-                }),
-            { times: 1 },
-        );
-        await Promise.all([page.waitForRequest(entry), choosePad(page, pad)]);
+    const game = page.frameLocator('#game iframe');
+    const body = game.locator('body[data-document-id]');
+    let client, frame, documentId;
+    await page.route(entry, (route) =>
+        route.fulfill({
+            contentType: 'text/html',
+            body: `<script type="module">await (${fixture})(${JSON.stringify(sdk)}, "${client}")</script><body>`,
+        }),
+    );
+    async function visit(scenario) {
+        client = scenario;
+        await page.goto(address + '?debug=1');
+        await waitRoom(page, null);
+        const standby = scenario === 'unsupported';
+        await enterHall(page, { standby });
+        if (!standby)
+            await page.locator('#game[hidden][data-bridge=failed]').waitFor({ state: 'attached' });
+        frame = await page.locator('#game[hidden] iframe').elementHandle();
+        documentId = await body.getAttribute('data-document-id');
     }
-    async function returned(scenario) {
+    async function launch(scenario, pad = 'solo') {
+        await body.evaluate((el, value) => (el.dataset.scenario = value), scenario);
+        await choosePad(page, pad);
+    }
+    async function returned(scenario, reuse = false) {
+        // A return before ready can finish between polls. Wait for the new document,
+        // not merely a hidden iframe (which also matches before stepping onto the pad).
+        if (!reuse)
+            await game
+                .locator(`body[data-document-id]:not([data-document-id="${documentId}"])`)
+                .waitFor({ state: 'attached' });
         await verifyHallReturn(page);
+        assert.ok(
+            await frame.evaluate((el) => el === globalThis.document.querySelector('#game iframe')),
+        );
+        const next = await body.getAttribute('data-document-id');
+        assert.ok(next);
+        assert.equal(next === documentId, reuse, scenario);
+        documentId = next;
+        assert.equal(await body.getAttribute('data-prepared'), '1');
+        assert.equal(await body.getAttribute('data-action'), null);
+        if (reuse) assert.equal(await body.getAttribute('data-aborted'), 'true');
         assert.deepEqual(errors, []);
         console.log('PASS', scenario);
     }
     for (const [scenario, reason] of [
         ['old-client', /SDK 버전/],
+        ['prepare-error', /준비하지 못/],
         ['unsupported', /지원하지 않/],
     ]) {
-        await launch(scenario);
+        await visit(scenario);
+        await choosePad(page, 'solo');
         await state('failed');
         assert.match(await page.locator('#game-status').innerText(), reason);
-        if (scenario === 'unsupported')
-            await body.filter({ hasText: '지원하지 않는' }).waitFor({ state: 'attached' });
+        assert.equal(await body.getAttribute('data-action'), null);
+        client = 'normal';
         await back.click();
         await returned(scenario);
+    }
+    const launches = new Set();
+    for (const id of ['showcase', 'equipment', 'showcase']) {
+        await launch('normal', id);
+        await state('ready');
+        assert.equal(await body.getAttribute('data-action'), id);
+        const launchId = await body.getAttribute('data-launch-id');
+        assert.ok(launchId && !launches.has(launchId));
+        launches.add(launchId);
+        await page.locator('#panelClose').click();
+        await returned('reused panel: ' + id, true);
     }
     await launch('early-return');
     await returned('return before ready');

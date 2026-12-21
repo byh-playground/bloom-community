@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { approachDoor, choosePad, leaveHall, verifyReturn, waitRoom } from './entry.mjs';
+import {
+    fixtureHTML,
+    fixtureState,
+    waitStandby,
+    approachDoor,
+    choosePad,
+    leaveHall,
+    verifyReturn,
+    waitRoom,
+} from './entry.mjs';
 
 const address = process.argv[2];
 if (!address)
@@ -19,7 +28,7 @@ const actions = [
 ];
 const manifest = {
     version: 3,
-    sdk: 2,
+    sdk: 3,
     id: gameId,
     name,
     building: 'building.json',
@@ -68,16 +77,6 @@ const interior = {
         color: '#e79e52',
     })),
 };
-
-async function fixture(url, actions) {
-    const { joinCommunity } = await import(url);
-    const connection = await joinCommunity({ actions });
-    const button = globalThis.document.querySelector('button');
-    button.textContent = connection.action + '/' + connection.surface;
-    button.onclick = connection.requestReturn;
-    connection.onClose(connection.requestReturn);
-    connection.ready();
-}
 
 const browser = await chromium.launch({
     executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
@@ -140,17 +139,10 @@ try {
     });
     await p.route(root.href + '**', (route) => {
         const url = new URL(route.request().url());
-        if (url.href === root.href + '?bloomCommunity=2')
+        if (url.href === root.href + '?bloomCommunity=3')
             return route.fulfill({
                 contentType: 'text/html',
-                body:
-                    '<button></button><script type="module">(' +
-                    fixture.toString() +
-                    ')(' +
-                    JSON.stringify(sdk.href) +
-                    ',' +
-                    JSON.stringify(actions) +
-                    ')</script>',
+                body: fixtureHTML(sdk.href, actions),
             });
         const key = url.pathname.slice((root.pathname + 'community/').length);
         fetched.add(key);
@@ -185,6 +177,10 @@ try {
         () => JSON.parse(globalThis.document.documentElement.dataset.renderStats).player.dy === 0,
     );
     assert.equal((await read()).player.y, interior.bounds.bottom);
+    await waitStandby(p);
+    const initial = await fixtureState(p);
+    assert.ok(initial.prepared && initial.token);
+    assert.equal(initial.activations, 0);
     // Test both the sixth action and a panel using the actual production bridge.
     for (const { id, surface } of [actions[0], actions[5]]) {
         await choosePad(p, id);
@@ -195,7 +191,11 @@ try {
         await button.waitFor();
         if (surface === 'panel') await p.locator('#panelClose').click();
         else await button.click();
-        await p.locator('#game iframe').waitFor({ state: 'detached' });
+        await waitStandby(p);
+        const state = await fixtureState(p);
+        assert.equal(state.buttons, 0);
+        assert.equal(state.activations, surface === 'panel' ? 1 : 0);
+        assert.equal(state.token === initial.token, surface === 'panel');
         await waitRoom(p, gameId);
     }
     await leaveHall(p, true);

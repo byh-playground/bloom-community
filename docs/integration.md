@@ -14,7 +14,7 @@
 ```json
 {
     "version": 3,
-    "sdk": 2,
+    "sdk": 3,
     "id": "soulmori",
     "name": "소울모리",
     "building": "building.json",
@@ -119,7 +119,7 @@
 - 실내의 벽·장식은 선택 사항입니다. `texture`는 PNG 파일명, `objects`는 중심 x·y, width·depth·height, 건물과 동일한 faces 형식 및 선택적인 lamp 좌표를 가진 배열입니다. 실내 정점과 lamp는 절대 월드 좌표입니다. 장식은 통행을 차단하지 않습니다. [신전 생성기](https://github.com/byh-playground/bloom-soulmori/blob/main/scripts/build-interior.mjs)를 참고하세요.
 - SDK 버전 불일치는 건물 단위로 차단합니다. 잘못된 장판·알 수 없는 표시 유형은 해당 항목만 제외합니다. 사용할 장판이 없거나 필수 실내 데이터가 올바르지 않으면 재시도하거나 광장으로 돌아갈 수 있습니다.
 
-## SDK v2
+## SDK v3
 
 동작 ID는 소문자로 시작하는 영문 소문자·숫자·하이픈 1~48자입니다. 각 게임은 [bridge.js](../src/integration/bridge.js)를 동일한 버전으로 사용하고, 실행 가능한 ID와 표시 방식 조합만 등록합니다. `panel`은 실내를 유지하고 입력을 잠시 멈춥니다. `game`은 Worker를 정리한 뒤 게임을 전체 화면에서 실행합니다. 동작의 의미와 저장·매칭·세션은 게임이 소유합니다.
 
@@ -131,23 +131,27 @@ if (wantsCommunity()) {
         { id: 'inventory', surface: 'panel' },
         { id: 'race', surface: 'game' },
     ];
-    const connection = await joinCommunity({ actions });
-    if (connection.surface === 'panel') {
-        connection.onClose(async () => {
-            await finishSaving();
-            connection.requestReturn();
-        });
-    }
-    try {
-        await mountAction(connection.action, connection.requestReturn);
-        connection.ready();
-    } catch {
-        connection.fail('화면을 열 수 없어요.');
-    }
+    joinCommunity({
+        actions,
+        prepare: () => preloadSharedModules(),
+        async activate(connection) {
+            connection.onDeactivate(() => unmountAction());
+            if (connection.surface === 'panel') {
+                connection.onClose(async () => {
+                    await finishSaving();
+                    await connection.requestReturn();
+                });
+            }
+            await mountAction(connection.action, connection.signal, connection.requestReturn);
+            connection.ready();
+        },
+    });
 }
 ```
 
-위 예시의 `finishSaving`과 `mountAction`은 게임이 구현합니다. 실제 게임 문서가 실행할 수 있다고 알린 ID·표시 방식이 일치해야 호스트가 context를 보냅니다. 준비 전 취소에는 `requestReturn()`을 사용할 수 있습니다. 패널은 반드시 `onClose`를 등록한 뒤, 화면을 실제로 사용할 수 있을 때만 `ready()`를 호출합니다. iframe 재로딩 시 각 문서에서 다시 연결합니다.
+게임 문서마다 한 번 등록합니다. 접근 중에는 실행 가능한 동작만 알립니다. 입장 후 호출되는 선택적 `prepare`에서 공통 모듈을 미리 요청할 수 있습니다. 이때 저장이나 매칭, 오디오, 게임 루프를 시작하지 않습니다. 예시의 로딩·저장·화면 함수는 게임에서 구현합니다.
+
+장판 선택마다 새 실행 ID로 `activate`를 호출합니다. 등록한 ID와 표시 방식이 일치해야 합니다. 패널은 `onClose`를 등록하고, 화면을 사용할 수 있을 때 `ready()`를 호출합니다. 실행 중 취소에도 `requestReturn()`을 사용할 수 있습니다. 종료 시 SDK가 `signal`을 중단하고 `onDeactivate`의 정리가 끝난 후 실내에 복귀합니다. 다음 패널은 같은 문서에서 최신 저장 상태를 읽어야 합니다.
 
 | 상황                                  | 동작                                                                            |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
@@ -156,7 +160,7 @@ if (wantsCommunity()) {
 | 실행 중 응답 중단                     | 표시 중에 4초 주기로 응답을 점검하고, 16초 이상 응답이 없으면 복구 선택지 표시  |
 | 정상 종료                             | 실내 위치와 파티 상태 복원. 재진입은 장판을 다시 누르거나 나갔다 들어올 때 가능 |
 
-발신 창, 출처, SDK 버전, 실행 ID와 문서 ID를 확인합니다. 같은 출처의 신뢰할 수 있는 게임만 등록하세요. 연결은 인증이나 게임 권한을 부여하지 않습니다. v1 SDK와 v2 SDK는 서로 호환되지 않습니다. 구버전을 자동 실행하지 않습니다.
+발신 창, 출처, SDK 버전, 실행 ID와 문서 ID를 확인합니다. 같은 출처의 신뢰할 수 있는 게임만 등록하세요. 연결은 인증이나 게임 권한을 부여하지 않습니다. SDK v3는 이전 버전과 호환되지 않습니다. 구버전을 자동 실행하지 않습니다.
 
 ## 등록 검증
 
