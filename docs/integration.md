@@ -7,6 +7,16 @@
 3. 광장의 `Games` 레이어에 점을 추가합니다. 클래스는 `Game`, 이름은 게임 ID, 문자열 속성 `root`는 같은 출처의 배포 경로입니다. 점은 건물 바닥의 북서쪽 모서리입니다. 길과 문이 겹치거나 막히지 않도록 배치합니다. `Lot`은 준비 중인 가판대의 기준점입니다.
 4. 게임을 먼저 배포한 뒤 광장을 배포합니다. 같은 위치에서 외형만 바꿀 때는 게임 쪽만 배포합니다. 건물 오류는 해당 장소에만 표시하며 광장은 계속 열립니다.
 
+## 게임 실행 모듈 사전 로딩
+
+게임 문서의 `<head>`에 실행 모듈을 한 번만 지정합니다. 브라우저가 문서를 읽을 때 모듈을 실행하지 않고 받아 둡니다. SDK는 같은 출처의 유효한 JS 주소가 하나일 때만 대기 준비를 승인합니다. 실행 주소를 별도로 조립하지 않습니다.
+
+```html
+<link rel="modulepreload" data-community-entry href="./src/main.js" />
+```
+
+`bootCommunityGame`의 `load(connection, importGame)` 안에서 `await importGame()`으로 본체를 실행합니다. 자체 패널을 제공하는 `joinCommunity` 클라이언트는 게임 실행 시 `await importCommunityGame()`을 호출합니다. GameKit PWA 릴리스에서 생성하는 버전 쿼리와 무결성 값은 링크에 유지합니다. 추가 모듈은 `data-community-entry` 없는 일반 `modulepreload` 링크로 지정합니다.
+
 ## 필수 쇼케이스
 
 모든 게임의 `hd.json`에 `{ "id": "showcase", "name": "쇼케이스", "surface": "panel" }`을 등록합니다. 모든 인원 구간의 `actions`와 실내 장판에도 `showcase`가 있어야 합니다. 누락된 설정은 해당 장소에서만 입장을 차단합니다.
@@ -163,7 +173,7 @@
 동작 ID는 소문자로 시작하는 영문 소문자·숫자·하이픈 1~48자입니다. 각 게임은 [bridge.js](../src/integration/bridge.js)를 동일한 버전으로 사용하고, 실행 가능한 ID와 표시 방식 조합만 등록합니다. `panel`은 실내를 유지하고 입력을 잠시 멈춥니다. `game`은 Worker를 정리한 뒤 게임을 전체 화면에서 실행합니다. 동작의 의미와 저장·매칭·세션은 게임이 소유합니다.
 
 ```js
-import { wantsCommunity, joinCommunity } from './vendor/community/bridge.js';
+import { wantsCommunity, joinCommunity, importCommunityGame } from './vendor/community/bridge.js';
 
 if (wantsCommunity()) {
     const actions = [
@@ -172,7 +182,6 @@ if (wantsCommunity()) {
     ];
     joinCommunity({
         actions,
-        prepare: () => preloadSharedModules(),
         async activate(connection) {
             connection.onDeactivate(() => unmountAction());
             if (connection.surface === 'panel') {
@@ -181,6 +190,7 @@ if (wantsCommunity()) {
                     await connection.requestReturn();
                 });
             }
+            if (connection.surface === 'game') await importCommunityGame();
             await mountAction(connection.action, connection.signal, connection.requestReturn);
             connection.ready();
         },
@@ -188,7 +198,7 @@ if (wantsCommunity()) {
 }
 ```
 
-게임 문서마다 한 번 등록합니다. 접근 중에는 실행 가능한 동작만 알립니다. 입장 후 호출되는 선택적 `prepare`에서 공통 모듈을 미리 요청할 수 있습니다. 이때 저장이나 매칭, 오디오, 게임 루프를 시작하지 않습니다. 예시의 로딩·저장·화면 함수는 게임에서 구현합니다.
+게임 문서마다 한 번 등록합니다. 실행 모듈은 브라우저가 자동으로 미리 요청합니다. 선택적 `prepare`는 추가 준비에만 사용합니다. 이때 저장이나 매칭, 오디오, 게임 루프를 시작하지 않습니다. 예시의 로딩·저장·화면 함수는 게임에서 구현합니다.
 
 게임 동작을 시작할 때마다 새 실행 ID로 `activate`를 호출합니다. `ready` 장판의 상태를 바꾸거나 `exit`로 나갈 때는 게임을 실행하지 않습니다. 등록한 ID와 표시 방식이 일치해야 합니다. 패널은 `onClose`를 등록하고, 화면을 사용할 수 있을 때 `ready()`를 호출합니다. 실행 중 취소에도 `requestReturn()`을 사용할 수 있습니다. 종료 시 SDK가 `signal`을 중단하고 `onDeactivate`의 정리가 끝난 후 실내에 복귀합니다. 다음 패널은 같은 문서에서 최신 저장 상태를 읽어야 합니다.
 
@@ -217,7 +227,7 @@ SDK v3의 `connection.sendSignal({from,to,message})`과 `connection.onSignal(lis
 
 ### 공통 게임 시작과 연결
 
-- 전체 화면 게임은 `bootCommunityGame({actions,load,showcase})`를 사용합니다. 독립 실행은 `load(null)`, 커뮤니티는 장판 활성화 시점에만 `load(connection)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 기존 `joinCommunity` 수명 주기를 사용합니다.
+- 전체 화면 게임은 `bootCommunityGame({actions,load,showcase})`를 사용합니다. 독립 실행은 `load(null, importGame)`, 커뮤니티는 장판 활성화 시점에만 `load(connection, importGame)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 기존 `joinCommunity` 수명 주기를 사용합니다.
 - 두 명이 시작할 때 `connection.duel()`을 게임의 기존 GameKit 방 옵션에 병합합니다. 쌀콩팡과 장기모리는 일반 방, 블룸 발 배구는 동적 방의 연결 신호를 사용합니다. 인증된 두 좌석 외에는 전달하지 않고, 플레이 중에는 경기 입력을 마을 서버에 보내지 않습니다.
 - 다인 게임의 개인별 예약은 GameKit `openParty`와 `createPartyLobby`가 담당합니다. 게임이 시작 조건과 정원, 예약 및 취소 정책을 제공합니다.
 - SDK 원본은 `src/integration/bridge.js`와 GameKit 공식 배포 모듈 `community.generated.js`입니다. `sdk.lock.json`에 두 파일 해시와 GameKit 태그를 고정합니다. 수정 후 공식 태그의 manifest와 대조하고 해시를 갱신하세요. `node tools/install-sdk.mjs ../bloom-takraw/src/community` 등으로 두 파일과 lock을 게임에 함께 반영합니다. 해시 검사는 Pages 스테이징에도 적용됩니다.

@@ -40,6 +40,14 @@ async function fixture(sdk, scenario) {
         { id: 'multi', surface: 'game' },
     ];
     if (scenario !== 'unsupported') actions.push({ id: 'solo', surface: 'game' });
+    if (scenario !== 'missing-entry') {
+        const link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.href = sdk;
+        link.dataset.communityEntry = '';
+        document.head.append(link);
+        if (scenario === 'duplicate-entry') document.head.append(link.cloneNode());
+    }
     joinCommunity({
         actions,
         prepare() {
@@ -133,6 +141,8 @@ try {
     for (const [scenario, reason] of [
         ['old-client', /SDK 버전/],
         ['prepare-error', /준비하지 못/],
+        ['missing-entry', /준비하지 못/],
+        ['duplicate-entry', /준비하지 못/],
         ['unsupported', /지원하지 않/],
     ]) {
         await visit(scenario);
