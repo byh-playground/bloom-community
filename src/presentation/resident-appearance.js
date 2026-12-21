@@ -1,5 +1,6 @@
 import { hats, scarves } from './avatar-art.js';
-import { getAvatar, makeAvatarAssignments } from './avatar-catalog.js';
+import { CHANNEL_CAPACITY } from '../channel.js';
+import { AVATAR_CATALOG, getAvatar, makeAvatarAssignments } from './avatar-catalog.js';
 
 const appearanceKey = 'bloom-community.avatar.v1';
 
@@ -28,10 +29,30 @@ export function prepareResidentAppearance(residents) {
             if (error.name !== 'SecurityError' && error.name !== 'QuotaExceededError') throw error;
         }
     }
-    return residents.map((resident) => {
-        const avatar = getAvatar(ids[resident.id]);
-        const hat = [hats.beret, hats.sprout, hats.crown][avatar.body % 3];
-        const scarf = avatar.palette % 2 ? scarves.violet : scarves.coral;
-        return { ...resident, avatar, hat, scarf };
-    });
+    return residents.map((resident) => dress(resident, getAvatar(ids[resident.id])));
+}
+
+function dress(resident, avatar) {
+    const hat = [hats.beret, hats.sprout, hats.crown][avatar.body % 3];
+    const scarf = avatar.palette % 2 ? scarves.violet : scarves.coral;
+    return { ...resident, avatar, hat, scarf };
+}
+
+// Each seat keeps its own label and cursor color regardless of the active roster order.
+export const seatLabels = Array.from({ length: CHANNEL_CAPACITY }, (_, index) => ({
+    name: 'P' + String(index + 1).padStart(2, '0'),
+    color: `hsl(${(index * 137) % 360} 85% 79%)`,
+}));
+
+export function multiplayerAppearance(baseAppearance, others) {
+    return baseAppearance.concat(
+        others.map(({ controlSeat, index, avatar }) => {
+            if (!seatLabels[index] || !AVATAR_CATALOG[avatar])
+                throw new RangeError('Invalid resident appearance');
+            return dress(
+                { id: controlSeat, seatIndex: index, ...seatLabels[index] },
+                AVATAR_CATALOG[avatar],
+            );
+        }),
+    );
 }

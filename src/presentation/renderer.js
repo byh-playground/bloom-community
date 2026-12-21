@@ -6,6 +6,7 @@ import { directions, residentScale, village } from '../config.js';
 import { villageAtlas, bakeVillage, cursorSize, residentLabelSize } from './art.js';
 import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
 import { createMascotPass } from './mascot-pass.js';
+import { seatLabels } from './resident-appearance.js';
 import { createLocomotion } from './locomotion.js';
 
 function connector(c, x, y, toX, toY, color, dashed = false) {
@@ -47,26 +48,41 @@ function drawTouchRing(c, touchRing, nowMs, color, calm) {
 export function createRenderer(canvas, residents, map) {
     // Use a single depth sample per pixel. Resolving MSAA at the thin roof
     // edges produced different coverage even at identical camera poses.
+    // Labels only depend on seat index. Joining does not rebuild the world, programs or atlas.
+    const base = residents.filter(({ seatIndex }) => seatIndex === undefined);
+    const labels = map.indoor ? residents : base.concat(seatLabels);
     const device = new WebGLDevice(canvas, {
         antialias: false,
-        textureAtlas: villageAtlas(map.portals, residents),
+        textureAtlas: villageAtlas(map.portals, labels),
     });
     let c, art, mascots, world, lens;
     try {
         c = new VectorContext(device);
         world = createWorldPass(device, map);
         lens = createLens(device);
-        art = bakeVillage(device.textureAtlas, residents, map);
-        mascots = createMascotPass(device, residents.length);
+        art = bakeVillage(device.textureAtlas, labels, map);
+        mascots = createMascotPass(device, labels.length);
     } catch (error) {
         c?.dispose();
         device.dispose();
         throw error;
     }
-    const byId = new Map(residents.map(({ id }, i) => [id, i]));
+    const byId = new Map();
     const characters = [];
-    const shapes = residents.map(({ avatar }) => sculptAvatar(avatar));
-    const gait = createLocomotion();
+    let shapes, visuals, gait;
+    function setResidents(next) {
+        residents = next;
+        characters.length = 0; // Do not hit-test an old index before the next matching pose frame.
+        byId.clear();
+        residents.forEach(({ id }, i) => byId.set(id, i));
+        shapes = residents.map(({ avatar }) => sculptAvatar(avatar));
+        visuals = residents.map(
+            ({ seatIndex }, i) =>
+                art.people[map.indoor || seatIndex === undefined ? i : base.length + seatIndex],
+        );
+        gait = createLocomotion();
+    }
+    setResidents(residents);
     let disposed = false;
     let lastParty = null;
     let joinedAtMs = -Infinity;
@@ -216,7 +232,7 @@ export function createRenderer(canvas, residents, map) {
         for (const { pose, index, swing, foot, input } of characters) {
             if (foot.depth < 60 || (index !== 0 && world.hidden(camera, pose))) continue;
             const { x, y, cx, cy } = pose,
-                visual = art.people[index];
+                visual = visuals[index];
             const head = project(x, y, (-swing.headY + 21) * residentScale);
             sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
             if (!map.indoor && (index !== 0 || !occluded))
@@ -263,6 +279,7 @@ export function createRenderer(canvas, residents, map) {
     }
     return {
         draw,
+        setResidents,
         pick(camera, x, y) {
             const point = camera.worldPoint(x, y);
             const bounds = map.bounds ?? village.bounds;

@@ -40,7 +40,7 @@ export default [
         languageOptions: { globals: globals.worker },
     },
     {
-        files: ['eslint.config.mjs', '{tools,scripts,qa,tests}/**/*.{js,mjs}'],
+        files: ['eslint.config.mjs', '{tools,scripts,qa,tests,server}/**/*.{js,mjs}'],
         languageOptions: {
             globals: globals.nodeBuiltin,
         },

@@ -1,8 +1,10 @@
 {
     "name": "bloom-community-tooling",
     "private": true,
+    "type": "module",
     "scripts": {
         "check:changed": "node tools/check-changed.mjs",
+        "smoke:channel": "node tools/smoke-channel.mjs",
         "check:play": "node qa/village.mjs"
     },
     "engines": {
@@ -14,6 +16,7 @@
         "eslint-plugin-html": "8.2.1",
         "globals": "16.5.0",
         "playwright": "1.63.0",
-        "prettier": "3.9.10"
+        "prettier": "3.9.10",
+        "ws": "8.23.4"
     }
 }

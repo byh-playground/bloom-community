@@ -59,10 +59,14 @@ button {
     font: inherit;
     cursor: pointer;
 }
+#decline,
 #action {
     position: absolute;
     bottom: max(32px, calc(env(safe-area-inset-bottom) + 16px));
     right: 20px;
+}
+#decline {
+    right: 105px;
 }
 #stick {
     display: none;
