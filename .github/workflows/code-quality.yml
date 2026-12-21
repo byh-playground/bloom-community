@@ -30,3 +30,7 @@ jobs:
               env:
                   COMMUNITY_QA_BROWSER: /usr/bin/google-chrome
               run: node qa/module-entry.mjs
+            - name: Verify persistent Community version
+              env:
+                  COMMUNITY_QA_BROWSER: /usr/bin/google-chrome
+              run: node qa/version.mjs

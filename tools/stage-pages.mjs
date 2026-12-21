@@ -8,6 +8,12 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const destination = process.argv[2];
 if (!destination) throw new Error('Usage: node tools/stage-pages.mjs /path/to/empty-destination');
 const path = resolve(destination);
+const html = await readFile(join(root, 'index.html'), 'utf8');
+const version = html.match(
+    /<span id="communityVersion">커뮤니티 v((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})<\/span>/u,
+);
+if (!version || html.split('id="communityVersion"').length !== 2)
+    throw new Error('Expected a single visible Community product version in index.html');
 const lock = JSON.parse(await readFile(join(root, 'gamekit.lock.json'), 'utf8'));
 const vendor = await readdir(join(root, 'vendor'));
 if (
@@ -34,4 +40,4 @@ for (const name of ['index.html', 'style.css', 'src', 'vendor', 'village']) {
         force: false,
     });
 }
-console.log('Staged original community runtime · GameKit ' + lock.tag);
+console.log('Community v' + version[1] + ' · GameKit ' + lock.tag);
