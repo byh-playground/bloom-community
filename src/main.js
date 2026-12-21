@@ -109,13 +109,14 @@ function draw(scene, nowMs) {
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
+                    cameraYaw: scene.camera.yaw,
                     avatars: residentAppearance.map(({ avatar }) => avatar.id),
                     player,
                     door: gate?.door,
-                    portal: gate && scene.camera.project(gate.x, gate.y),
+                    portal: gate && scene.camera.project(gate.x, gate.y, gate.signHeight),
                     residents: residents.slice(1).map(({ id }) => {
                         const pose = view.sample(id, 0);
-                        return scene.camera.project(pose.x, pose.y - village.selectionOffsetYPx);
+                        return scene.camera.project(pose.x, pose.y, village.selectionOffsetYPx);
                     }),
                     elsewhere: lot && scene.camera.project(lot.x, lot.y),
                     teammate:
@@ -149,14 +150,7 @@ async function startVillage(checkpoint) {
                 blocks: map.blocks,
                 entrances: map.portals
                     .filter((p) => p.previewUrl)
-                    .map(({ id, x, y, width, height, door }) => ({
-                        id,
-                        x,
-                        y,
-                        width,
-                        height,
-                        door,
-                    })),
+                    .map(({ id, door }) => ({ id, door })),
             },
             onEvent: (event) => onVillageEvent(scene, event),
             onError: (error) => {
@@ -176,7 +170,8 @@ async function startVillage(checkpoint) {
         scene.poses = createPoseView();
         scene.pacer = new FramePacer({ minHz: 60 });
         scene.input = createInput(canvas, $('stick'), {
-            worldPoint: scene.camera.worldPoint,
+            camera: scene.camera,
+            pick: (x, y) => scene.renderer.pick(scene.camera, x, y),
             onRelease() {
                 scene.lastInput = null;
                 scene.touchRing = null;

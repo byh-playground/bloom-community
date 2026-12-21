@@ -55,8 +55,8 @@ export class VillageWorld {
     releaseInput() {
         this.#input = neutral;
     }
-    select(x, y, pointerType) {
-        if (finitePoint(x, y)) this.#actions.push({ x, y, pointerType });
+    select({ residentIndex, portalId, x, y, pointerType }) {
+        if (finitePoint(x, y)) this.#actions.push({ residentIndex, portalId, x, y, pointerType });
     }
     setParty(attached) {
         this.#actions.push({ attached });
@@ -118,24 +118,20 @@ export class VillageWorld {
             if ('attached' in action) {
                 this.#party = action.attached ? (this.#party ?? this.#selected) : null;
             } else {
-                const { x, y } = action;
-                const resident = this.#poses.findIndex(
-                    (pose, i) =>
-                        i > 0 &&
-                        Math.hypot(pose.x - x, pose.y - village.selectionOffsetYPx - y) <
-                            village.selectionRadiusPx,
-                );
-                if (resident > 0) {
-                    this.#selected = resident;
-                    this.#party ??= resident;
-                }
-                const portal =
-                    resident < 0 &&
-                    this.#entrances.find(
-                        (p) => Math.abs(p.x - x) < p.width / 2 && Math.abs(p.y - y) < p.height / 2,
-                    );
-                if (portal) events.push({ type: 'portal', id: portal.id });
-                if (action.pointerType === 'touch' && (resident > 0 || portal))
+                // Use the object picked at the displayed pose, even if the next
+                // simulation tick moves another resident over the same location.
+                const { residentIndex, portalId, x, y } = action;
+                if (
+                    Number.isInteger(residentIndex) &&
+                    residentIndex > 0 &&
+                    residentIndex < this.#poses.length
+                ) {
+                    this.#selected = residentIndex;
+                    this.#party ??= residentIndex;
+                } else if (this.#entrances.some((entry) => entry.id === portalId)) {
+                    events.push({ type: 'portal', id: portalId });
+                } else continue;
+                if (action.pointerType === 'touch')
                     events.push({ type: 'touch-interaction', x, y });
             }
             if (this.#party !== before) events.push({ type: 'party', member: this.#party });

@@ -12,15 +12,15 @@ export const directions = [
     { action: 'down', key: 'S', arrow: 'ArrowDown', x: 0, y: 1 },
     { action: 'right', key: 'D', arrow: 'ArrowRight', x: 1, y: 0 },
 ];
+export const residentScale = 0.7;
 export const village = {
     tickRate: 20,
     maxCatchupSteps: 3,
     speedPxPerSecond: 125,
     bounds: { left: 35, right: W - 35, top: 65, bottom: H - 35 },
-    selectionRadiusPx: 35,
-    selectionOffsetYPx: 24,
-    followGapPx: 42,
-    stopRadiusPx: 8,
+    selectionOffsetYPx: 24 * residentScale,
+    followGapPx: 42 * residentScale,
+    stopRadiusPx: 8 * residentScale,
     wander: { x: W / 2, y: 322, radiusXPx: 127, radiusYPx: 62, xMs: 3300, yMs: 4100 },
     cursor: { xMs: 600, yMs: 700, radiusXPx: 45, radiusYPx: 20, liftPx: 45 },
 };

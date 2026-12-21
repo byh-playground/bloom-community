@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 
 const root = resolve(process.argv[2] ?? '.');
 const provider = resolve(process.argv[3] ?? '../bloom-soulmori');
-await readFile(resolve(provider, 'community/manifest.json'));
+await readFile(resolve(provider, 'community/hd.json'));
 const headers = {
     '.js': 'text/javascript',
     '.css': 'text/css',
@@ -75,12 +75,32 @@ const changed = (page, { x = 0, y = 0, dx, dy }) =>
                 player &&
                 player.x > x &&
                 player.y > y &&
-                (dx === undefined || player.dx === dx) &&
-                (dy === undefined || player.dy === dy)
+                (dx === undefined || Math.abs(player.dx - dx) < 0.001) &&
+                (dy === undefined || Math.abs(player.dy - dy) < 0.001)
             );
         },
         { x, y, dx, dy },
     );
+async function resetCamera(p) {
+    await p.keyboard.press('r');
+    await p.waitForFunction(
+        () => JSON.parse(globalThis.document.documentElement.dataset.renderStats).cameraYaw === 0,
+    );
+}
+
+async function turnCamera(p, key) {
+    const { cameraYaw } = await readStats(p);
+    await p.keyboard.down(key);
+    await p.waitForFunction(
+        ({ cameraYaw, sign }) => {
+            const next = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
+            return sign * (next.cameraYaw - cameraYaw) > 0.12;
+        },
+        { cameraYaw, sign: key === 'q' ? 1 : -1 },
+    );
+    await p.keyboard.up(key);
+}
+
 async function desktop(address, mode) {
     const preview = new URL('/bloom-soulmori/?bloomCommunity=1', address).href;
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -111,10 +131,18 @@ async function desktop(address, mode) {
     assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
     assert.equal(workers.length, 1);
     const base = await readStats(p);
-    assert.equal(base.drawCalls, 3); // scenery/links → all residents in one indexed draw → HUD/shade
+    assert.equal(typeof base.occluded, 'boolean');
     assert.equal(base.mascotInstances, 4);
     assert.equal(base.localPointer, 'cursor');
     assert.equal(base.textureUploads, 0);
+    await turnCamera(p, 'q');
+    const turned = await readStats(p);
+    assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
+    await p.mouse.click(turned.portal.x, turned.portal.y);
+    await p.getByRole('heading', { name: '소울모리' }).waitFor();
+    await p.locator('#cancel').click();
+    await turnCamera(p, 'e');
+    await resetCamera(p);
     await p.keyboard.down('d');
     await changed(p, { x: base.player.x + 15, dx: 1 });
     await p.evaluate(() => globalThis.dispatchEvent(new Event('blur')));
@@ -151,8 +179,8 @@ async function desktop(address, mode) {
             );
             return (
                 teammate &&
-                Math.abs(teammate.x - (player.x - player.fy * 42)) < 10 &&
-                Math.abs(teammate.y - (player.y + player.fx * 42)) < 10 &&
+                Math.abs(teammate.x - (player.x - player.fy * 29.4)) < 10 &&
+                Math.abs(teammate.y - (player.y + player.fx * 29.4)) < 10 &&
                 audio === 'running' &&
                 feedback.join === 1 &&
                 feedback.gate >= 1
@@ -185,7 +213,7 @@ async function desktop(address, mode) {
     assert.equal(workers.length, 3);
     console.log(
         mode +
-            ': WASD/blur, portal rules/cancel, party, two transitions, 3 draws incl. 1 resident batch, 0 hot texture uploads',
+            ': WASD/blur, portal rules/cancel, party, two transitions, Q/E/R and projected building pick, 0 hot texture uploads',
     );
     await p.close();
 }
@@ -212,12 +240,14 @@ async function touch(address) {
             { timeout: 2000 },
         );
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await changed(p, { x: start.player.x + 12, dx: 1 });
+    const cos = Math.cos(start.cameraYaw),
+        sin = Math.sin(start.cameraYaw);
+    await changed(p, { x: start.player.x + 12, dx: cos, dy: -sin });
     await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
         touchPoints: [{ ...point, x: point.x - 34, y: point.y + 34 }],
     });
-    await changed(p, { y: start.player.y + 12, dx: 0, dy: 1 });
+    await changed(p, { y: start.player.y + 12, dx: sin, dy: cos });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await changed(p, { dx: 0, dy: 0 });
     assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
@@ -236,6 +266,13 @@ async function touch(address) {
     });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await pointerState('hidden');
+    await p.waitForFunction(
+        (yaw) =>
+            Math.abs(
+                JSON.parse(globalThis.document.documentElement.dataset.renderStats).cameraYaw - yaw,
+            ) > 0.15,
+        start.cameraYaw,
+    );
     assert.equal(await p.locator('#portal').isVisible(), false);
     // AI residents keep walking during the hybrid mouse and drag checks.
     const { residents } = await readStats(p);
@@ -243,7 +280,7 @@ async function touch(address) {
     assert.ok(resident);
     await p.touchscreen.tap(resident.x, resident.y);
     await pointerState('tap');
-    assert.equal((await readStats(p)).drawCalls, 3);
+    assert.equal((await readStats(p)).mascotInstances, 4);
     assert.equal((await readStats(p)).textureUploads, 0);
     await p.getByText('파티 2명 · AI 동료').waitFor();
     await pointerState('hidden');
@@ -258,7 +295,12 @@ async function touch(address) {
     await p.close();
 }
 async function appearanceAndMotion(address) {
-    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    // Lock automatic camera swings for this straight eastward traversal.
+    // Otherwise the same screen-right input turns with the occlusion camera.
+    const p = await browser.newPage({
+        viewport: { width: 960, height: 540 },
+        reducedMotion: 'reduce',
+    });
     const errors = [];
     p.on('pageerror', (error) => errors.push(error.message));
     await p.goto(address);
@@ -269,6 +311,7 @@ async function appearanceAndMotion(address) {
     await p.reload();
     await ready(p, 'transfer');
     assert.deepEqual((await readStats(p)).avatars, initial.avatars);
+    await resetCamera(p);
     await p.keyboard.down('d');
     await p.waitForFunction(() => {
         const { avatarPose } = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
@@ -301,6 +344,7 @@ async function buildingEntry(address) {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
     await p.goto(address);
     await ready(p, 'transfer');
+    await resetCamera(p);
     const { door } = await readStats(p);
     await p.keyboard.down('d');
     await p.waitForFunction(
@@ -320,14 +364,18 @@ async function buildingEntry(address) {
     const { player } = await readStats(p);
     assert.ok(player.y >= door.y && player.y < door.y + door.height);
     assert.equal(await p.locator('#portal').isVisible(), false);
-    await p.route('**/community/building.tmj', (route) => route.fulfill({ status: 404, body: '' }));
+    await p.route('**/community/building.json', (route) =>
+        route.fulfill({ status: 404, body: '' }),
+    );
     await p.reload();
     await ready(p, 'transfer');
     assert.equal((await readStats(p)).portal, undefined);
     await p.locator('#action').click();
     await p.getByText('파티 2명 · AI 동료').waitFor();
     await p.close();
-    console.log('Tiled: door entry, wall blocking, no repeated prompt, missing building isolated');
+    console.log(
+        '3D building: door entry, wall blocking, no repeated prompt, missing building isolated',
+    );
 }
 async function startupFailure(address) {
     const p = await browser.newPage();

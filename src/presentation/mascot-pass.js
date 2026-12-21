@@ -1,3 +1,4 @@
+import { viewLayout, viewUniforms } from './world-pass.js';
 import { fragment, vertex } from './mascot-shader.js';
 import { handSocket } from './avatar-art.js';
 
@@ -23,14 +24,14 @@ export function createMascotPass(device, capacity) {
                 source: 'instance',
             })),
         ],
-        uniforms: { u_camera: '4f', u_view: '4f' },
+        uniforms: viewLayout,
     });
     const buffer = device.createVertexBuffer({ capacityBytes: corners.byteLength });
     const indexBuffer = device.createIndexBuffer({ capacityBytes: indices.byteLength });
     const instanceBuffer = device.createVertexBuffer({ capacityBytes: stream.byteLength });
     let restoreGeneration = -1;
     return {
-        draw(entries, matrix, width, height) {
+        draw(entries, camera) {
             if (!entries.length) return;
             if (restoreGeneration !== device.stats.restores) {
                 device.uploadVertices(buffer, corners);
@@ -74,10 +75,8 @@ export function createMascotPass(device, capacity) {
                 instanceBuffer,
                 instances: entries.length,
                 count: indices.length,
-                uniforms: {
-                    u_camera: [matrix.a, matrix.b, matrix.c, matrix.d],
-                    u_view: [matrix.e, matrix.f, width, height],
-                },
+                uniforms: viewUniforms(camera),
+                depth: true,
             });
         },
         dispose() {

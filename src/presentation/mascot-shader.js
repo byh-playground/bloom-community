@@ -1,5 +1,7 @@
+import { residentScale } from '../config.js';
+import { projection } from './world-pass.js';
 import { hats, scarves } from './avatar-art.js';
-// A two-world-pixel cell follows the resident, independent of camera motion.
+// A two-pixel local cell follows the resident, independent of camera motion.
 // Only artwork is quantized. Simulation, interpolation and the camera stay continuous.
 export const vertex = `#version 300 es
 in vec2 a_corner;
@@ -9,7 +11,7 @@ in vec4 i_trait; // notch,crown,family,bob
 in vec4 i_tint; // RGB, gait
 in vec4 i_hands; // left/right hand centers
 in vec4 i_gear; // head anchor, hat ID, scarf ID
-uniform vec4 u_camera, u_view;
+${projection}
 out vec2 local;
 flat out vec4 shape,trait,tint,hands,gear;
 flat out vec2 face;
@@ -17,9 +19,9 @@ void main() {
     shape=i_shape; trait=i_trait; tint=i_tint; hands=i_hands; gear=i_gear; face=i_anchor.zw;
     float extent=max(shape.x+9.,abs(gear.x)+18.);
     local=mix(vec2(-extent,gear.y-20.),vec2(extent,8.),a_corner);
-    vec2 w=i_anchor.xy+local;
-    vec2 pixel=mat2(u_camera.xy,u_camera.zw)*w+u_view.xy;
-    gl_Position=vec4(pixel/u_view.zw*vec2(2.,-2.)+vec2(-1.,1.),0,1);
+    vec2 size=local*${residentScale};
+    vec2 ground=i_anchor.xy+u_right.xy*size.x;
+    gl_Position=projectWorld(vec3(ground,-size.y+.7));
 }`;
 export const fragment = `#version 300 es
 precision highp float;
@@ -72,9 +74,6 @@ void main(){
     vec3 base=tint.rgb, ink=vec3(.13,.115,.21)+base*.09;
     vec3 dim=base*vec3(.88,.72,.74), cream=mix(base,vec3(1.,.99,.93),.76);
     vec4 col=vec4(0);
-    vec2 ground=p-vec2(0,1.8);
-    float shade=step(length(ground/vec2(rx*.91,4.5)),1.);
-    over(col,vec3(.13,.17,.19),shade*.29);
     float feetX=rx*(side==0.? .43:.34);
     vec2 leftFoot=vec2(-feetX+side*gait*2.8,-3.7-max(0.,gait)*3.5);
     vec2 rightFoot=vec2(feetX-side*gait*2.8,-3.7-max(0.,-gait)*3.5);
@@ -145,5 +144,6 @@ void main(){
         outlined(col,mitten,handTint,ink);
     }
     headwear(col,p,ink);
+    if(col.a<.01) discard;
     frag=col;
 }`;

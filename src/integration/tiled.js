@@ -7,7 +7,7 @@ const plazaUrl = new URL('../../village/plaza.tmj', import.meta.url);
 const assetTimeoutMs = 8000;
 
 function check(ok, detail) {
-    if (!ok) throw new Error('Invalid Tiled asset: ' + detail);
+    if (!ok) throw new Error('Invalid village asset: ' + detail);
 }
 
 async function asset(url, signal) {
@@ -27,7 +27,8 @@ function surface(width, height) {
 }
 
 // The supported Tiled subset is a finite orthogonal map with one external atlas.
-async function readMap(url, signal, maxWidth, maxHeight) {
+async function readPlaza(signal) {
+    const url = plazaUrl;
     const map = await (await asset(url, signal)).json();
     const { width, height, layers, tilesets } = map;
     check(
@@ -36,11 +37,9 @@ async function readMap(url, signal, maxWidth, maxHeight) {
             map.tilewidth === source &&
             map.tileheight === source &&
             Number.isInteger(width) &&
-            width > 0 &&
-            width * tileSize <= maxWidth &&
+            width * tileSize === W &&
             Number.isInteger(height) &&
-            height > 0 &&
-            height * tileSize <= maxHeight &&
+            height * tileSize === H &&
             tilesets.length === 1 &&
             tilesets[0].firstgid === 1,
         url,
@@ -61,7 +60,6 @@ async function readMap(url, signal, maxWidth, maxHeight) {
     const image = await asset(new URL(set.image, tsj), signal);
     const bitmap = await createImageBitmap(await image.blob());
     const ground = surface(width * tileSize, height * tileSize);
-    const canopy = surface(width * tileSize, height * tileSize);
     try {
         check(
             bitmap.width === set.columns * source &&
@@ -79,9 +77,9 @@ async function readMap(url, signal, maxWidth, maxHeight) {
                     layer.data.length === width * height,
                 layer.name,
             );
-            if (layer.visible === false) continue;
-            const ctx = layer.name === 'Overhead' ? canopy : ground;
-            ctx.globalAlpha = layer.opacity ?? 1;
+            if (layer.visible === false || !['Ground', 'Paths', 'Meadow'].includes(layer.name))
+                continue;
+            ground.globalAlpha = layer.opacity ?? 1;
             layer.data.forEach((gid, i) => {
                 if (gid === 0) return;
                 check(
@@ -89,7 +87,7 @@ async function readMap(url, signal, maxWidth, maxHeight) {
                     layer.name + ' gid ' + gid,
                 );
                 const index = gid - 1;
-                ctx.drawImage(
+                ground.drawImage(
                     bitmap,
                     (index % set.columns) * source,
                     Math.floor(index / set.columns) * source,
@@ -101,7 +99,7 @@ async function readMap(url, signal, maxWidth, maxHeight) {
                     tileSize,
                 );
             });
-            ctx.globalAlpha = 1;
+            ground.globalAlpha = 1;
         }
     } finally {
         bitmap.close();
@@ -124,21 +122,97 @@ async function readMap(url, signal, maxWidth, maxHeight) {
             e.name,
         );
     }
-    return { ground, canopy, events, sites: objects('Games') };
-}
-
-function eventRects(map, type, left = 0, top = 0) {
-    return map.events
-        .filter((e) => (e.type || e.name) === type)
+    const blocks = events
+        .filter((e) => (e.type || e.name) === 'Block')
         .map((e) => ({
-            x: left + e.x * scale,
-            y: top + e.y * scale,
+            x: e.x * scale,
+            y: e.y * scale,
             width: e.width * scale,
             height: e.height * scale,
         }));
+    return { ground: ground.canvas, layers, blocks, sites: objects('Games') };
 }
 
-async function siteData(site, plaza) {
+function vector(value, size) {
+    return Array.isArray(value) && value.length === size && value.every(Number.isFinite);
+}
+
+// Texture UVs use source pixels. Mesh points and collision bounds are already
+// in world units relative to the north-west corner of the building footprint.
+async function readBuilding(url, signal, left, top) {
+    const data = await (await asset(url, signal)).json();
+    const { width, depth, door, texture, faces } = data;
+    check(
+        Number.isFinite(width) &&
+            width > 0 &&
+            left + width <= W &&
+            Number.isFinite(depth) &&
+            depth > 0 &&
+            top + depth <= H &&
+            vector(door, 4) &&
+            door[0] >= 0 &&
+            door[1] >= 0 &&
+            door[2] > 0 &&
+            door[3] > 0 &&
+            left + door[0] + door[2] <= W &&
+            top + door[1] + door[3] <= H &&
+            (door[0] >= width || door[1] >= depth) &&
+            typeof texture === 'string' &&
+            /^[a-zA-Z0-9_-]+\.png$/.test(texture) &&
+            Array.isArray(faces) &&
+            faces.length > 0,
+        url,
+    );
+    const image = await asset(new URL(texture, url), signal);
+    const bitmap = await createImageBitmap(await image.blob());
+    try {
+        let height = 0;
+        const worldFaces = faces.map(({ points, uv, light = 0 }) => {
+            check(
+                Array.isArray(points) &&
+                    points.length === 4 &&
+                    vector(uv, 4) &&
+                    uv[0] >= 0 &&
+                    uv[1] >= 0 &&
+                    uv[2] > 0 &&
+                    uv[3] > 0 &&
+                    uv[0] + uv[2] <= bitmap.width &&
+                    uv[1] + uv[3] <= bitmap.height &&
+                    Number.isFinite(light) &&
+                    light >= 0 &&
+                    light <= 1,
+                url,
+            );
+            const vertices = points.map((point) => {
+                check(vector(point, 3), url);
+                const [x, y, z] = point;
+                height = Math.max(height, z);
+                return [left + x, top + y, z];
+            });
+            return { points: vertices, uv, light };
+        });
+        check(height > 0, url);
+        const sheet = surface(bitmap.width, bitmap.height);
+        sheet.drawImage(bitmap, 0, 0);
+        return {
+            model: {
+                x: left + width / 2,
+                y: top + depth / 2,
+                width,
+                depth,
+                height,
+                faces: worldFaces,
+                texture: sheet.canvas,
+            },
+            door: { x: left + door[0], y: top + door[1], width: door[2], height: door[3] },
+            block: { x: left, y: top, width, height: depth },
+        };
+    } finally {
+        bitmap.close();
+    }
+}
+
+async function siteData(site) {
     const left = site.x * scale,
         top = site.y * scale;
     const id = site.name;
@@ -148,42 +222,36 @@ async function siteData(site, plaza) {
         const root = site.properties.find((p) => p.name === 'root')?.value;
         check(typeof root === 'string' && /^\/[a-zA-Z0-9_-]+\/$/.test(root), id);
         const previewUrl = new URL(root, plazaUrl).href;
-        const url = new URL('community/manifest.json', previewUrl);
+        const url = new URL('community/hd.json', previewUrl);
         const signal = AbortSignal.timeout(assetTimeoutMs);
         const manifest = await (await asset(url, signal)).json();
         check(
-            manifest.version === 1 &&
+            manifest.version === 2 &&
                 manifest.id === id &&
                 typeof manifest.name === 'string' &&
                 manifest.name.trim() &&
                 typeof manifest.building === 'string' &&
-                /^[a-zA-Z0-9_-]+\.tmj$/.test(manifest.building),
+                /^[a-zA-Z0-9_-]+\.json$/.test(manifest.building),
             url,
         );
-        const map = await readMap(
+        const { model, door, block } = await readBuilding(
             new URL(manifest.building, url),
             signal,
-            plaza.width - left,
-            plaza.height - top,
-        );
-        const { width, height } = map.ground.canvas;
-        const doors = eventRects(map, 'Door', left, top);
-        check(doors.length === 1, id + ' Door');
-        return {
-            map,
             left,
             top,
-            portal: {
-                id,
-                name: manifest.name,
-                x: left + width / 2,
-                y: top + height / 2,
-                width,
-                height,
-                door: doors[0],
-                previewUrl,
-            },
+        );
+        const portal = {
+            id,
+            name: manifest.name,
+            x: model.x,
+            y: model.y,
+            width: model.width,
+            height: model.depth,
+            signHeight: model.height * 0.4,
+            door,
+            previewUrl,
         };
+        return { portal, block, building: { ...model, portal } };
     } catch (error) {
         console.warn('Building unavailable', id, error);
         return { portal: { ...point, error: true } };
@@ -191,19 +259,17 @@ async function siteData(site, plaza) {
 }
 
 export async function loadVillage() {
-    const map = await readMap(plazaUrl, AbortSignal.timeout(assetTimeoutMs), W, H);
-    const ground = map.ground.canvas;
-    const canopy = map.canopy.canvas;
-    check(ground.width === W && ground.height === H, plazaUrl);
-    const blocks = eventRects(map, 'Block');
-    const portals = [];
-    const sites = map.sites;
+    const { ground, layers, blocks, sites } = await readPlaza(AbortSignal.timeout(assetTimeoutMs));
+    const portals = [],
+        buildings = [];
     check(new Set(sites.map((site) => site.name)).size === sites.length, 'Duplicate site ID');
     for (const site of sites) {
         check(
             site.point &&
                 ['Game', 'Lot'].includes(site.type) &&
                 site.name &&
+                Number.isFinite(site.x) &&
+                Number.isFinite(site.y) &&
                 site.x >= 0 &&
                 site.y >= 0 &&
                 site.x * scale < ground.width &&
@@ -211,14 +277,13 @@ export async function loadVillage() {
             site.name,
         );
     }
-    // Decode in parallel, then compose in map order so network timing cannot change the scene.
-    const entries = await Promise.all(sites.map((site) => siteData(site, ground)));
-    for (const { map: building, left, top, portal } of entries) {
+    // Preserve Tiled order independently of network timing.
+    for (const { building, portal, block } of await Promise.all(sites.map(siteData))) {
         portals.push(portal);
-        if (!building) continue;
-        map.ground.drawImage(building.ground.canvas, left, top);
-        map.canopy.drawImage(building.canopy.canvas, left, top);
-        blocks.push(...eventRects(building, 'Block', left, top));
+        if (building) {
+            buildings.push(building);
+            blocks.push(block);
+        }
     }
-    return { ground, canopy, blocks, portals };
+    return { ground, layers, blocks, portals, buildings };
 }

@@ -1,4 +1,4 @@
-import { directions, H, W } from '../config.js';
+import { directions } from '../config.js';
 export const residentLabelSize = { width: 76, height: 20, originX: 38, originY: 71 };
 export const cursorSize = { width: 60, height: 24, originX: 0, originY: 5 };
 function image(atlas, width, height, draw, filter = 'nearest') {
@@ -55,30 +55,29 @@ function pointer(c, resident, named) {
     );
     if (named) label(c, resident.name, 35, 11, resident.color, 10);
 }
-function vignette(c) {
-    const gradient = c.createRadialGradient(W / 2, H / 2, 109, W / 2, H / 2, H * 0.92);
-    gradient.addColorStop(0, '#0000');
-    gradient.addColorStop(1, '#14232a7a');
-    rect(c, 0, 0, W, H, gradient);
-}
-
 // 2D drawing only generates static atlas pages. Play uses only the GameKit WebGL2 batch.
 export function bakeVillage(atlas, residents, map) {
-    const backdrop = image(atlas, W, H, (c) => {
-        c.drawImage(map.ground, 0, 0);
-        for (const p of map.portals) {
-            if (p.previewUrl) {
-                const x = p.door.x + p.door.width / 2,
-                    y = p.door.y + p.door.height;
-                label(c, p.name, x, y + 4, '#fff3cf', 14);
-            } else {
-                label(c, p.name, p.x, p.y + 16, '#f5e6ca', 14);
-                label(c, p.error ? '연결 실패' : '준비 중', p.x, p.y + 31, '#c0ced1', 11);
-            }
-        }
-    });
-    const canopy = image(atlas, W, H, (c) => c.drawImage(map.canopy, 0, 0));
-    const shade = image(atlas, W, H, vignette, 'linear');
+    const signs = map.portals.map((p) =>
+        image(atlas, 144, 36, (c) => {
+            label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
+            if (!p.previewUrl) label(c, p.error ? '연결 실패' : '준비 중', 72, 30, '#e1ece9', 11);
+        }),
+    );
+    const halo = image(
+        atlas,
+        128,
+        128,
+        (c) => {
+            const g = c.createRadialGradient(64, 64, 1, 64, 64, 64);
+            g.addColorStop(0, '#fff8b5dc');
+            g.addColorStop(0.18, '#ffdc6685');
+            g.addColorStop(0.46, '#ffbd4629');
+            g.addColorStop(1, '#ffad3100');
+            rect(c, 0, 0, 128, 128, g);
+        },
+        'linear',
+    );
+
     const people = residents.map((resident) => ({
         label: image(atlas, residentLabelSize.width, residentLabelSize.height, (c) =>
             label(c, resident.name, residentLabelSize.originX, 14, resident.color),
@@ -98,5 +97,5 @@ export function bakeVillage(atlas, residents, map) {
             ),
         ),
     }));
-    return { backdrop, shade, canopy, people };
+    return { signs, halo, people };
 }
