@@ -122,3 +122,7 @@ node qa/lifecycle.mjs http://127.0.0.1:8000/bloom-community/
 ### 파티 공동 입장 검수
 
 소울모리에서 `npm run build:pages`를 실행하고 `npx --yes wrangler@4.171.0 dev --local --ip 127.0.0.1 --port 8791`로 로컬 Worker를 엽니다. Community에서 `node qa/party.mjs . ../bloom-soulmori/_site`를 실행합니다. 세 브라우저에서 손잡기, 공동 신전 입장, 개인별 준비와 취소, 장비 관리, 카운트다운 중단, 전용 채널의 확정 명단과 같은 대기방 복귀를 검수합니다.
+
+### 쌀콩팡 대전 검수
+
+쌀콩팡에서 `npm ci`와 `npm run build`를 실행하고 Community에서 `node qa/rally.mjs . ../bloom-soulmori/_site ../rally-frontier/_site`를 실행합니다. 두 브라우저가 손잡고 입장한 뒤 준비 장판을 각각 밟습니다. 공개 대기열을 거치지 않고 대전하는지, 항복한 쪽과 상대방의 결과가 일치하는지, 먼저 복귀한 사람과 나중에 복귀한 사람이 같은 방으로 돌아오는지 확인합니다.

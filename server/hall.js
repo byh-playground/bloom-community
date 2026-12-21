@@ -3,6 +3,35 @@ import { createRoomMesh } from './mesh.js';
 
 const launchTimeoutMs = 55_000;
 
+const peerId = /^[0-9a-f]{64}$/u;
+const signalTypes = new Set(['presence', 'discover', 'offer', 'answer', 'ice']);
+
+// Keep the game connection scoped to the two seats at launch, not whichever
+// seats happen to remain later. GameKit owns negotiation and gameplay.
+function createDuelRelay(roomId, key, participants, send) {
+    const ids = new Map();
+    return (member, frame) => {
+        if (frame.key !== key || !frame.packet) return;
+        const other = participants.find((seat) => seat !== member);
+        if (!participants.includes(member) || other.socket?.readyState !== 1) return;
+        const { from, to, message } = frame.packet;
+        if (
+            typeof from !== 'string' ||
+            !peerId.test(from) ||
+            typeof to !== 'string' ||
+            (to !== '*' && !peerId.test(to)) ||
+            !signalTypes.has(message?.type) ||
+            from === to ||
+            (ids.has(member) && ids.get(member) !== from) ||
+            ids.get(other) === from ||
+            (to !== '*' && ids.get(other) !== to)
+        )
+            return;
+        ids.set(member, from);
+        send(other.socket, { type: 'game-signal', roomId, key, packet: { from, to, message } });
+    };
+}
+
 // A hall is independent from both its original handhold and the game session.
 export function createHall({ game, profiles, seats }, send, publicSeat, nextConnection) {
     const room = createRoomMesh(send);
@@ -13,6 +42,7 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
     const playing = new Set();
     let timer;
     let launch;
+    let relay;
 
     function broadcast() {
         globalThis.clearTimeout(timer);
@@ -44,6 +74,7 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
         const { key } = launch;
         globalThis.clearTimeout(launch.timer);
         launch = null;
+        relay = null;
         playing.clear();
         controls.reset();
         for (const member of members) {
@@ -71,6 +102,7 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
             timer: globalThis.setTimeout(cancel, launchTimeoutMs),
         };
         launch.timer.unref?.();
+        if (members.size === 2) relay = createDuelRelay(roomId, key, [...members], send);
         for (const member of members) playing.add(member);
         controls.reset();
         broadcast();
@@ -88,6 +120,7 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
 
     function leave(member, notify = true) {
         if (!members.delete(member)) return;
+        relay = null;
         controls.leave(member.controlSeat);
         member.hall = null;
         panels.delete(member);
@@ -101,9 +134,11 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
         if (message.roomId !== roomId || !members.has(member)) return;
         if (message.type === 'mesh-signal') return room.signal(member.socket, message);
         if (message.type === 'hall-leave') return leave(member);
+        if (message.type === 'game-signal') return relay?.(member, message);
         if (launch) {
             if (message.type === 'hall-return' && launch.confirmed.has(member)) {
                 // A quick return can beat the last ready reply from another tab.
+                relay = null;
                 launch.returned.add(member);
                 return;
             }
@@ -126,6 +161,7 @@ export function createHall({ game, profiles, seats }, send, publicSeat, nextConn
         }
         if (message.type === 'hall-return') {
             if (!playing.delete(member)) return;
+            relay = null;
             member.connection = nextConnection();
         } else if (playing.has(member)) return;
         else if (message.type === 'hall-panel') {

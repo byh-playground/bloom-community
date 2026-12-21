@@ -103,6 +103,7 @@ export function createVillageSession({
                 }
                 break;
             }
+            case 'game-signal':
             case 'travel':
             case 'travel-cancel':
             case 'hall-prepare':

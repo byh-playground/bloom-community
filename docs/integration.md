@@ -202,3 +202,9 @@ if (wantsCommunity()) {
 ## 후속 범위
 
 게임 계정 인증과 전투 채널 배정은 개별 게임이 담당합니다. 개별 게임의 세션 및 매칭 소유권은 [아키텍처](architecture.md)에 따릅니다.
+
+## 두 사람이 직접 대전하는 게임
+
+쌀콩팡(`rally-frontier`)의 건물 ID는 `rally`입니다. 한 명일 때는 `campaign`, `ai`, `online`이 열리고 두 명일 때는 `ready` 장판으로 `online` 동작을 시작합니다. 게임은 파티 컨텍스트가 있을 때만 대기방 연결을 사용합니다.
+
+SDK v3의 `connection.sendSignal({from,to,message})`과 `connection.onSignal(listener)`로 두 자리 사이의 GameKit 연결 신호를 교환합니다. 구독은 반환된 함수로 해제합니다. 호스트는 iframe 출처, 문서와 실행 ID를 확인하고 서버는 방 ID와 출발 키 및 두 참가자의 소켓을 검사합니다. 두 사람의 게임이 시작되어도 재연결 신호를 처리하며 한쪽이 복귀·퇴장하거나 출발이 취소되면 전달을 끝냅니다. 게임 입력·판정과 결과는 게임이 관리합니다. 공개 대기열과 입장 키를 공유하지 않습니다.

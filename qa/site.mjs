@@ -9,7 +9,13 @@ import { fixtureHTML } from './entry.mjs';
 const root = resolve(process.argv[2] ?? '.');
 const provider = resolve(process.argv[3] ?? '../bloom-soulmori');
 await readFile(resolve(provider, 'community/hd.json'));
+const rallyPath = process.argv[1].endsWith('local.mjs') ? process.argv[5] : process.argv[4];
+const rally = rallyPath ? resolve(rallyPath) : null;
 const headers = {
+    '.svg': 'image/svg+xml',
+    '.webp': 'image/webp',
+    '.woff2': 'font/woff2',
+    '.webmanifest': 'application/manifest+json',
     '.js': 'text/javascript',
     '.css': 'text/css',
     '.html': 'text/html',
@@ -24,14 +30,18 @@ export function source(isolated = false) {
             let path = new URL(request.url, 'http://localhost').pathname;
             if (path.endsWith('/')) path += 'index.html';
             const game = path.startsWith('/bloom-soulmori/');
-            const folder = game ? provider : root;
+            const duel = path.startsWith('/rally-frontier/');
+            if (duel && !rally) throw Error('Missing Rally provider');
+            const folder = duel ? rally : game ? provider : root;
             const file = resolve(
                 folder,
-                game
-                    ? path.slice('/bloom-soulmori/'.length)
-                    : path.startsWith('/bloom-community/')
-                      ? path.slice('/bloom-community/'.length)
-                      : '.' + path,
+                duel
+                    ? path.slice('/rally-frontier/'.length)
+                    : game
+                      ? path.slice('/bloom-soulmori/'.length)
+                      : path.startsWith('/bloom-community/')
+                        ? path.slice('/bloom-community/'.length)
+                        : '.' + path,
             );
             if (!file.startsWith(folder + sep)) throw new Error('not found');
             if (isolated) {
