@@ -2,7 +2,7 @@ import { createLens } from './lens.js';
 import { createWorldPass } from './world-pass.js';
 import { pick } from './picking.js';
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
-import { directions, residentScale } from '../config.js';
+import { directions, residentScale, village } from '../config.js';
 import { bakeVillage, cursorSize, residentLabelSize } from './art.js';
 import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
 import { createMascotPass } from './mascot-pass.js';
@@ -70,7 +70,7 @@ export function createRenderer(canvas, residents, map) {
     const spin = (x, y, r) => ({ x: x * r.x + y * r.y, y: -x * r.y + y * r.x });
     const calm = globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function draw(frame, party, camera, { pointerType, touchRing, nowMs }) {
+    function draw(frame, party, camera, { pointerType, touchRing, destination, nowMs }) {
         if (disposed) return null;
         const elapsedMs = frame.timeMs;
         if (
@@ -104,6 +104,19 @@ export function createRenderer(canvas, residents, map) {
                 gear: residents[index],
             });
         });
+        if (destination) {
+            const target = project(destination.x, destination.y);
+            if (target.depth > 12) {
+                const r = target.scale * 10;
+                c.beginPath();
+                c.ellipse(target.x, target.y, r, r * Math.sin(camera.pitch));
+                c.fillStyle = '#ffde863b';
+                c.fill();
+                c.lineWidth = 2;
+                c.strokeStyle = '#ffe597';
+                c.stroke();
+            }
+        }
         // Project a small contact ellipse onto the ground before the actor pass.
         c.fillStyle = '#221b3445';
         for (const { foot, shape } of characters) {
@@ -248,8 +261,16 @@ export function createRenderer(canvas, residents, map) {
     return {
         draw,
         pick(camera, x, y) {
-            if (!map.indoor) return pick(camera, map.buildings, characters, x, y);
             const point = camera.worldPoint(x, y);
+            const bounds = map.bounds ?? village.bounds;
+            const ground =
+                point.x >= bounds.left &&
+                point.x <= bounds.right &&
+                point.y >= bounds.top &&
+                point.y <= bounds.bottom
+                    ? { target: point }
+                    : null;
+            if (!map.indoor) return pick(camera, map.buildings, characters, x, y) ?? ground;
             const pad = map.portals.find((p) => {
                 const label = camera.project(p.x, p.y + p.radius + 3, 0);
                 return (
@@ -257,7 +278,7 @@ export function createRenderer(canvas, residents, map) {
                     (Math.abs(label.x - x) < 45 && Math.abs(label.y + 8 - y) < 14)
                 );
             });
-            return pad ? { portalId: pad.id } : null;
+            return pad ? { portalId: pad.id } : ground;
         },
         dispose() {
             if (disposed) return;

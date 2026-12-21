@@ -23,7 +23,7 @@ export async function leaveDoor(p) {
     await p.locator('#entryHint').waitFor({ state: 'hidden' });
 }
 
-// A returned party must stay put for longer than the 20-tick entry duration.
+// A returned party must stay put for longer than the entry duration.
 export async function verifyReturn(p) {
     await waitRoom(p, null);
     const { tick, player, door } = await stats(p);
