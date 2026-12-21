@@ -1,4 +1,5 @@
 import { W, H, village, residentScale } from '../config.js';
+import { createHall } from './hall.js';
 import { createScenery } from './scenery.js';
 
 // All geometry, including upright actor planes, uses the same near plane.
@@ -72,7 +73,7 @@ void main(){
     vec4 tex=filterFace(uv);
     if(tex.a<.48 && !meadow) discard;
     vec3 c=tex.rgb/max(tex.a,.001);
-    if(ground){
+    if(material.z < -1.5){ c=tex.rgb; }else if(ground){
         // Remap the original moonlit paving and turf to sunlit ochre and grass.
         float turf=smoothstep(-.002,.055,c.g-c.b);
         vec3 paving=c*vec3(2.05,1.47,1.05)+vec3(.14,.07,.025);
@@ -86,7 +87,7 @@ void main(){
         c*=vec3(1.12,1.055,1.)*material.x;
         c+=material.y*vec3(.38,.25,.08);
     }
-    c=mix(c,vec3(1.,.855,.65),smoothstep(580.,1310.,depth)*.87);
+    if(material.z>=-1.) c=mix(c,vec3(1.,.855,.65),smoothstep(580.,1310.,depth)*.87);
     float opacity=1.;
     if(!ground && depth<u_focus.z-4.){
         // Continuous cutaway centred on the local resident, even during a swing.
@@ -113,12 +114,12 @@ function shade(points) {
 }
 
 // Upload a static triangle list per material; no geometry rebuild on camera movement.
-function mesh(device, texture, objects, ground = false) {
+function mesh(device, texture, objects, materialType = 1) {
     const vertices = [];
     for (const object of objects)
         for (const { points, uv, light = 0 } of object.faces) {
             const [x, y, w, h] = uv;
-            const value = ground ? 1 : shade(points);
+            const value = materialType < 0 ? 1 : shade(points);
             for (const i of [0, 1, 2, 0, 2, 3]) {
                 const u = (x + (i === 1 || i === 2 ? w : 0)) / texture.width;
                 const v = (y + (i >= 2 ? h : 0)) / texture.height;
@@ -128,7 +129,7 @@ function mesh(device, texture, objects, ground = false) {
                     v,
                     value,
                     light,
-                    ground ? -1 : 1,
+                    materialType,
                     x + 0.5,
                     y + 0.5,
                     x + w - 0.5,
@@ -181,11 +182,11 @@ function shadeGround(ground, objects) {
     }
 }
 export function createWorldPass(device, map) {
-    const scenery = createScenery(map);
+    const scenery = map.indoor ? createHall(map) : createScenery(map);
     const objects = [...scenery.objects, ...map.buildings];
     const lamps = objects.filter((o) => o.lamp).map((o) => o.lamp);
     const obstacles = objects.filter((o) => o.height > 32 && o.height < 200);
-    shadeGround(map.ground, objects);
+    if (!map.indoor) shadeGround(map.ground, objects);
     const pipeline = device.createPipeline({
         vertex,
         fragment,
@@ -217,7 +218,7 @@ export function createWorldPass(device, map) {
                 ],
             },
         ],
-        true,
+        map.indoor ? -2 : -1,
     );
     const groups = [
         mesh(device, scenery.texture, scenery.objects),

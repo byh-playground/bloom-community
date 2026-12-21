@@ -1,3 +1,4 @@
+import { readActions } from './actions.js';
 import { W, H } from '../config.js';
 // Tiled coordinates are local source pixels. Only the final placement uses world pixels.
 const source = 16;
@@ -243,6 +244,7 @@ async function siteData(site) {
         const portal = {
             id,
             name: manifest.name,
+            actions: readActions(manifest.actions),
             x: model.x,
             y: model.y,
             width: model.width,

@@ -199,3 +199,88 @@ kbd {
 #game {
     z-index: 2;
 }
+
+#leaveRoom {
+    position: absolute;
+    right: 18px;
+    bottom: max(18px, env(safe-area-inset-bottom));
+}
+#game[data-surface='panel']:not([hidden]) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    inset: 50% 18px auto auto;
+    transform: translateY(-50%);
+    width: min(460px, 46vw);
+    height: min(680px, calc(100dvh - 40px));
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 10px 55px #130b27ad;
+    border: 2px solid #dab87d;
+}
+html[data-panel='left'] #game[data-surface='panel'] {
+    left: 18px;
+    right: auto;
+}
+#panelHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #242034;
+    padding: 5px 7px 5px 16px;
+    color: #ffe1a0;
+    z-index: 3;
+}
+#panelHead[hidden] {
+    display: none;
+}
+#panelClose {
+    padding: 8px 13px;
+    background: #423957;
+    border: 1px solid #ffffff26;
+}
+html[data-panel] :is(#stick, #leaveRoom, #hint) {
+    display: none;
+}
+@media (max-width: 760px) {
+    html[data-panel] #world {
+        transform: translateY(-25dvh);
+    }
+    #game[data-surface='panel']:not([hidden]),
+    html[data-panel='left'] #game[data-surface='panel'] {
+        inset: auto 6px max(6px, env(safe-area-inset-bottom));
+        transform: none;
+        width: auto;
+        height: min(70dvh, 630px);
+    }
+    #leaveRoom {
+        font-size: 13px;
+        padding: 11px;
+    }
+    #hint:not(:has(kbd)) {
+        max-width: 50%;
+        bottom: auto;
+        top: 75px;
+        width: max-content;
+    }
+}
+
+html[data-room] #hint {
+    top: max(16px, env(safe-area-inset-top));
+    bottom: auto;
+    width: max-content;
+    background: #211b31d9;
+    color: #ffedcd;
+    padding: 9px 14px;
+}
+@media (max-width: 680px) {
+    html[data-room] #hint {
+        top: 76px;
+        max-width: 95%;
+    }
+}
+html[data-room] #entryHint {
+    top: max(120px, 18%);
+}
+html[data-room] #world:focus {
+    outline: none;
+}

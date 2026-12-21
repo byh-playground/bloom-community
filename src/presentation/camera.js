@@ -1,9 +1,7 @@
 import { CameraViewport } from '../../vendor/camera.js';
 
 const rad = Math.PI / 180;
-const pitch = 25 * rad;
-const sp = Math.sin(pitch);
-const cp = Math.cos(pitch);
+
 const homeYaw = 10 * rad;
 const distance = 460;
 const swingLimit = 45 * rad;
@@ -13,7 +11,10 @@ const clamp = (x, low, high) => Math.min(high, Math.max(low, x));
 // Coordinates share the simulation's east/south plane. Elevation is positive up.
 // The viewport owns backing dimensions and smooth follow. The same pinhole basis
 // drives mesh projection, CSS overlays and pointer-to-ground intersections.
-export function createVillageCamera(canvas) {
+export function createVillageCamera(canvas, indoor = false) {
+    const pitch = (indoor ? 48 : 25) * rad,
+        sp = Math.sin(pitch),
+        cp = Math.cos(pitch);
     const view = new CameraViewport();
     const reduced = globalThis.matchMedia('(prefers-reduced-motion: reduce)');
     const keys = new Set();
@@ -24,7 +25,7 @@ export function createVillageCamera(canvas) {
     const up = { x: 0, y: 0, z: cp };
     const forward = { x: 0, y: 0, z: -sp };
     let focal, targetHeight, lastMs;
-    let yaw = homeYaw;
+    let yaw = indoor ? 0 : homeYaw;
     let drag = null,
         turn = 0;
     let anchor = yaw;
@@ -65,10 +66,19 @@ export function createVillageCamera(canvas) {
         const fov = (58 - 18 * landscape) * rad;
         focal = height / (2 * Math.tan(fov / 2));
         targetHeight = (height * 0.1 * distance) / (focal * cp - height * 0.1 * sp);
+        if (indoor) {
+            targetHeight = 0;
+            focal = distance * Math.min(width / 424, height / 415);
+        }
         updateBasis();
     }
 
     function follow(player, nowMs) {
+        if (indoor) {
+            view.follow(480, 290, 0, 0);
+            updateBasis();
+            return;
+        }
         const dt = lastMs === undefined ? 0 : clamp(nowMs - lastMs, 0, 100);
         view.follow(player.x, player.y, dt, lastMs === undefined || reduced.matches ? 0 : 100);
         lastMs = nowMs;

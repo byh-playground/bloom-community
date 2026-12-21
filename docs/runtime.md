@@ -7,7 +7,7 @@
 | Dedicated Worker | 마을 위치, 주민 AI, 현재 입력, 논리 틱, AI 파티, 선택과 포털 판정                                     |
 | GameKit          | simulation-host 명령/이벤트 및 포즈 레인, simloop 논리 및 deadline, interpolation, input, WebGL2 제출 |
 | 메인             | DOM 입력, 모바일 조이스틱 모양, 표시 보간, 아틀라스 렌더, HUD, 포털 미리보기의 생명주기               |
-| 독립 게임 iframe | 자체 입력·모드·매칭·세션·규칙. v1은 단독 연습용 launchId만 전달                                       |
+| 독립 게임 iframe | 자체 입력·모드·매칭·세션·규칙. SDK로 launchId, action, surface를 전달                                 |
 
 고정 20 TPS는 `src/config.js` 하나에서 정합니다. GameKit `createLoop`가 논리 시간을 소유하고 `createDeadlineScheduler`가 다음 deadline에 깨웁니다. 시스템 시간 대신 완료 틱 번호와 `tickTime`을 써서 주민 AI를 진행합니다. 사람과 AI가 같은 월드 이동 함수를 사용합니다.
 
@@ -58,7 +58,7 @@ GPU에 올리는 주민 메시 전체는 공유 사각형의 정점 4개, 인덱
 
 GitHub Pages에서 기존 사이트를 사용합니다. 응답이 격리되고 SharedArrayBuffer를 지원할 때는 shared Worker, 그 외에는 transferable Worker입니다. Worker가 시작되지 않으면 오류와 다시 시도를 제공하며 메인 스레드 시뮬레이션으로 전환하지 않습니다. 동작을 위해 격리용 Service Worker를 등록하지 않습니다.
 
-소울모리 포털은 같은 출처의 게임을 iframe으로 열고, [Integration](integration.md)의 v1 브리지로 단독 연습 및 복귀를 연결합니다. 실제 멀티 연동·Context 인증은 후속 범위입니다.
+게임별 장판은 [Integration](integration.md)의 action과 surface로 연결합니다. 장비와 진행은 소울모리가 같은 출처의 독립 실행과 공유합니다. 멀티 장판은 게임의 기존 온라인 입장 경로를 사용합니다. 마을 파티의 공동 입장과 인증은 포함하지 않습니다.
 
 ## 반복 검수
 
@@ -72,6 +72,6 @@ BASE_SHA=<기준 커밋 SHA> npm run check:changed
 
 두 번째 인자는 실제 건물 파일을 제공하는 소울모리 저장소 또는 Pages 빌드 폴더입니다. 검수 시나리오는 출입구 진입과 벽, 건물 누락 시 광장 유지, 실제 버튼·입력·Worker 정리를 확인합니다. 브라우저는 외부 게임 페이지 대신 iframe 응답만 고정해서 정리/복귀를 검수합니다. 보존할 것: PC WASD와 blur 해제, 터치 한 번 누른 채 연속 조작/취소, 건물 안내·입장 대기 취소·복귀 후 재진입 방지, 손잡기와 복귀, 두 번 연속 마을-게임 전환, Worker 오류와 재시도. HTTP 격리 헤더 서버에서 SAB도 실행합니다. 공개 브라우저의 외부 게임 접속과 실기기 GPU 지표는 이 검수와 별개입니다.
 
-두 실제 앱을 함께 시험하려면 Community의 Pages 스테이징을 `/bloom-community/`, 소울모리 `npm run build:pages` 결과를 같은 HTTP 서버의 `/bloom-soulmori/`에 둡니다. `node qa/soulmori.mjs http://127.0.0.1:8000/bloom-community/`로 홈·로컬 전투·복귀·재입장, 잘못된 Window의 복귀 무시와 기존 저장 불변을 검증합니다. 이 시나리오에서는 외부 릴레이 접근을 막아 사용 여부만 검사하며 멀티 성능은 측정하지 않습니다.
+두 실제 앱을 함께 시험하려면 Community의 Pages 스테이징을 `/bloom-community/`, 소울모리 `npm run build:pages` 결과를 같은 HTTP 서버의 `/bloom-soulmori/`에 둡니다. `node qa/soulmori.mjs http://127.0.0.1:8000/bloom-community/`로 도움말·쇼케이스·장비 관리·싱글 전투·실내 및 광장 복귀, 잘못된 Window의 복귀 무시와 독립 실행 시 같은 도전의 정산 기록을 검증합니다. 이 시나리오에서는 외부 릴레이 접근을 막아 사용 여부만 검사하며 멀티 성능은 측정하지 않습니다.
 
 Windows에서 두 앱의 레이드를 실제 GPU로 확인할 때는 `COMMUNITY_QA_BROWSER`에 Chrome 실행 파일 경로를 지정합니다. 이 경우 Playwright에서 D3D11을 요청합니다. 기본 Chromium의 소프트웨어 렌더링에서는 레이드 진행 대기가 시간 초과될 수 있습니다.

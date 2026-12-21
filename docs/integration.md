@@ -10,17 +10,85 @@
 ### 게임 측 파일
 
 ```json
-{ "version": 2, "id": "soulmori", "name": "소울모리", "building": "building.json" }
+{
+    "version": 2,
+    "id": "soulmori",
+    "name": "소울모리",
+    "building": "building.json",
+    "actions": [
+        {
+            "id": "help",
+            "name": "도움말",
+            "surface": "panel",
+            "icon": "book",
+            "color": "#79d9ee"
+        },
+        {
+            "id": "equipment",
+            "name": "장비 관리",
+            "surface": "panel",
+            "icon": "armor",
+            "color": "#ffbc57"
+        },
+        {
+            "id": "showcase",
+            "name": "쇼케이스",
+            "surface": "panel",
+            "icon": "star",
+            "color": "#ea9fef"
+        },
+        {
+            "id": "solo",
+            "name": "싱글 플레이",
+            "surface": "game",
+            "icon": "sword",
+            "color": "#70e3a0"
+        },
+        {
+            "id": "multi",
+            "name": "멀티 플레이",
+            "surface": "game",
+            "icon": "group",
+            "color": "#a6afff"
+        }
+    ]
+}
 ```
 
 - `building.json`의 `width`, `depth`는 통행을 막는 바닥의 폭과 깊이입니다. `door`는 오른쪽 또는 남쪽에 연결된 진입 영역 `[x,y,폭,깊이]`입니다. 소울모리의 크기는 168×67.2이고 문은 `[67.2,67.2,33.6,33.6]`입니다.
 - `texture`는 같은 폴더의 PNG 파일 이름입니다. `faces`의 각 면은 꼭짓점 네 개의 `points`, 텍스처 안의 `uv` 및 선택적인 발광 강도 `light`(0~1)를 가집니다. 점의 순서는 이미지 좌상·우상·우하·좌하이며, `uv`는 픽셀 단위 `[왼쪽,위,폭,높이]`입니다.
 - 점은 게임 건물의 로컬 `[x,y,z]`입니다. 동쪽이 +x, 남쪽이 +y, 위가 +z입니다. Tiled 원본 16픽셀이 월드 24단위에 해당합니다. 광장은 40×23칸 유한 직교 맵, 외부 TSJ 한 개, 무간격 PNG, 무압축 숫자 배열과 최상위 레이어를 사용합니다. 타일 뒤집기와 회전은 지원하지 않습니다.
-- 건물을 누르면 입장 방법을 안내합니다. 발이 문 영역 안에서 1초 동안 멈추면 게임에 자동 입장합니다. 움직이면 진행이 취소되며, 마을 복귀 후에는 문 밖으로 나갔다 다시 들어와야 합니다.
+- 건물을 누르면 입장 방법을 안내합니다. 발이 문 영역 안에서 1초 동안 멈추면 건물 내부로 이동합니다. 움직이면 진행이 취소되며, 마을 복귀 후에는 문 밖으로 나갔다 다시 들어와야 합니다.
+
+## 장판과 SDK 계약
+
+게임이 `actions` 배열로 제공할 동작을 정합니다. Community는 순서대로 앞줄 세 칸과 뒷줄 두 칸에 배치하고, 별도 출구를 생성합니다. 현재 1~5개를 지원합니다. 게임별 동작을 추가할 때 Community에 게임 ID 분기를 만들지 않습니다.
+
+- `id`는 소문자로 시작하고 영문 소문자, 숫자, 하이픈으로 이루어진 최대 48자 식별자입니다. 중복 및 `exit`는 금지됩니다. 표시명은 1~16자, 색상은 6자리 HEX이며 아이콘은 book, armor, star, sword, group 중 하나입니다.
+- `surface: "panel"`은 실내와 Worker를 유지합니다. 캐릭터 조작과 장판 타이머를 멈추고 게임의 iframe을 PC에서는 장판 옆, 모바일에서는 하단에 엽니다. 호스트의 닫기 요청을 받으면 게임은 변경 사항을 저장한 다음 복귀합니다.
+- `surface: "game"`은 실내 체크포인트를 기록하고 Worker와 렌더러를 정리한 다음 게임을 전체 화면으로 엽니다. 돌아오면 원래 장판에서 즉시 다시 실행되지 않습니다. 출구에서 광장 체크포인트를 복원합니다.
+
+### 소비 게임의 연결
+
+```js
+if (wantsCommunity()) {
+    const connection = await joinCommunity();
+    const { action, surface } = connection;
+    // 게임이 지원하는 조합만 실행하고 자체 UI와 저장 처리를 담당합니다.
+    if (surface === 'panel')
+        connection.onClose(async () => {
+            await finishSaving();
+            connection.requestReturn();
+        });
+    connection.ready();
+}
+```
+
+SDK 원본은 `src/integration/bridge.js`, 소울모리 소비본은 `src/vendor/community/bridge.js`입니다. 같은 출처의 등록 게임만 사용합니다. 발신 창, 출처, 버전, 문서 boot ID와 실행 launch ID를 확인합니다. 연결 메시지는 동작 ID와 표시 방식만 지정합니다. 인증·권한·파티·장비 데이터는 전달하지 않습니다. 모드, 실행 중 도전 재개, 보상 정산, 개인 저장과 매칭은 게임이 결정합니다. 게임을 먼저 배포하고 `hd.json`, SDK 및 게임 파일이 새 버전인지 확인한 뒤 광장을 배포합니다. 두 앱의 코드가 섞이면 새로고침이 필요할 수 있습니다.
 
 ## 이후 검토할 게임 컨텍스트
 
-아래 형식은 제안입니다. 현재 구현은 문서 하단의 단독 연습 계약을 따릅니다.
+아래 형식은 제안입니다. 현재 구현에는 아래 파티 컨텍스트가 포함되지 않습니다.
 
 ```ts
 interface CommunityContext {
@@ -67,16 +135,3 @@ postMessage 또는 handshake 이후 MessageChannel 후보. 송수신 origin, win
 ## 미확정
 
 기존 쌀콩팡의 진입 함수와 매칭 API, SDK 실제 위치, 인증 방식, 파티 변경/재접속 처리, 타임아웃, 버전 호환, 게임별 복귀 정책. 중앙 세션 예약 API와 자동 UI 생성은 폐기된 방향이다.
-
-## 구현된 v1: 소울모리 단독 연습 왕복
-
-첫 단계는 서버·계정·공유 파티 없이 라이프사이클만 검증합니다. 위의 플레이어/파티/Activity 계약은 이후 설계 후보이고 지금 구현한 payload에는 없습니다.
-
-1. 포털이 마을 Worker의 체크포인트를 받고 Worker·입력·렌더·오디오를 끝냅니다. 두 앱은 같은 출처의 별도 Pages 프로젝트 경로를 유지합니다.
-2. iframe의 `bloomCommunity=1`은 연결 시도 표시일 뿐입니다. 소울모리는 iframe 안에서만 시도하고, 각 문서가 매번 새로운 boot ID로 준비를 알립니다. 마을은 활성 iframe의 출처·Window·계약 버전을 확인하고 launch ID만 보냅니다.
-3. 소울모리는 부모의 출처·Window·boot ID를 검사한 뒤 기존 홈과 로컬 레이드로 이어집니다. 해시 이동이 문서를 다시 열어도 같은 launch에 새 boot로 연결합니다. 확인 실패는 숨은 독립/온라인 실행이 아니라 오류·다시 시도·마을 복귀로 처리합니다.
-4. 홈의 ‘마을로’ 또는 전투 내 ‘마을로 돌아가기’는 현재 launch의 복귀 요청을 보냅니다. 전투는 기존 중도 종료 정산을 먼저 처리합니다. 마을은 iframe을 제거하고 체크포인트를 복원합니다.
-
-launch ID는 인증·권한·방 ID가 아닙니다. 부모-자식은 같은 출처의 신뢰된 프로젝트이며, 이 연결은 임의의 게임을 격리하는 보안 샌드박스가 아닙니다. 닉네임·파티·방·모드 설정은 SDK로 전달하지 않습니다. 포털 내 연습 기록은 탭 안에서 해당 launch를 재로딩할 때만 이어가고, 소울모리 독립 진행 기록과 섞이지 않습니다.
-
-SDK 원본은 `src/integration/bridge.js`, 소비 게임은 고정한 동일 파일을 `src/vendor/community/bridge.js`로 사용합니다. GameKit 공통 계약으로 아직 승격하지 않습니다. 소울모리 Pages를 먼저 배포합니다. 브리지 플래그가 없는 기존 포털은 영향을 받지 않습니다. 이후 Community Pages에서 핸드셰이크를 켭니다.
