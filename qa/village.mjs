@@ -1,6 +1,6 @@
 import {
     approachDoor,
-    leaveDoor,
+    waitRoom,
     enterHall,
     choosePad,
     verifyHallReturn,
@@ -64,7 +64,10 @@ const addresses = await Promise.all(
 );
 const browser = await chromium.launch({
     executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
-    args: ['--enable-unsafe-swiftshader'],
+    args:
+        process.env.COMMUNITY_QA_BROWSER && process.platform === 'win32'
+            ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
+            : ['--enable-unsafe-swiftshader'],
 });
 const readStats = (page) =>
     page.evaluate(() =>
@@ -91,13 +94,57 @@ const changed = (page, { x = 0, y = 0, dx, dy }) =>
         },
         { x, y, dx, dy },
     );
-async function verifyHint(p) {
-    const hint = p.locator('#entryHint');
-    await hint.waitFor();
-    assert.match(await hint.textContent(), /소울모리/);
+// Require at least one rendered pose strictly between the start and target.
+async function walking(p, from) {
+    const step = await p.waitForFunction(
+        (start) => {
+            const { destination, player, room } = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats ?? '{}',
+            );
+            if (!destination || room !== start.room) return false;
+            const remaining = Math.hypot(destination.x - player.x, destination.y - player.y);
+            const initial = Math.hypot(destination.x - start.x, destination.y - start.y);
+            return remaining > 5 && remaining < initial - 5 ? destination : false;
+        },
+        { x: from.player.x, y: from.player.y, room: from.room },
+        { timeout: 3500 },
+    );
+    return step.jsonValue();
+}
+async function arrive(p, destination) {
+    await p.waitForFunction(
+        (target) => {
+            const view = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats ?? '{}',
+            );
+            return (
+                view.destination === null &&
+                Math.hypot(view.player.x - target.x, view.player.y - target.y) < 1
+            );
+        },
+        destination,
+        { timeout: 4000 },
+    );
+}
+async function floorClick(p, x, y) {
+    const from = await readStats(p);
+    await p.mouse.click(x, y);
+    const target = await walking(p, from);
+    await arrive(p, target);
+    assert.equal((await readStats(p)).room, from.room);
+}
+async function approachByClick(p) {
+    const from = await readStats(p);
+    await p.mouse.click(from.portal.x, from.portal.y);
+    const target = await walking(p, from);
+    const { door } = from;
+    assert.ok(
+        target.x >= door.x &&
+            target.x <= door.x + door.width &&
+            target.y >= door.y &&
+            target.y <= door.y + door.height,
+    );
     assert.equal(await p.locator('#entryProgress').isVisible(), false);
-    await hint.waitFor({ state: 'hidden', timeout: 4500 });
-    assert.equal(await p.locator('#game iframe').count(), 0);
 }
 
 async function turnCamera(p, key) {
@@ -154,12 +201,17 @@ async function desktop(address, mode) {
     await turnCamera(p, 'q');
     const turned = await readStats(p);
     assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
-    await p.mouse.click(turned.portal.x, turned.portal.y);
-    await verifyHint(p);
+    await approachByClick(p);
+    await p.keyboard.down('s');
+    await changed(p, { dy: Math.cos(turned.cameraYaw) });
+    await p.keyboard.up('s');
+    await changed(p, { dx: 0, dy: 0 });
+    assert.equal((await readStats(p)).destination, null);
     await turnCamera(p, 'e');
     await resetCamera(p);
+    const beforeD = await readStats(p);
     await p.keyboard.down('d');
-    await changed(p, { x: base.player.x + 15, dx: 1 });
+    await changed(p, { x: beforeD.player.x + 15, dx: 1 });
     await p.evaluate(() => globalThis.dispatchEvent(new Event('blur')));
     await changed(p, { dx: 0, dy: 0 });
     await p.keyboard.up('d');
@@ -169,9 +221,8 @@ async function desktop(address, mode) {
         released.tick,
     );
     assert.equal((await readStats(p)).player.x, released.player.x);
-    // Disabled portal, pointer drag over the active portal, and hint expiry.
-    const { portal, elsewhere } = await readStats(p);
-    await p.mouse.click(elsewhere.x, elsewhere.y);
+    // Dragging over a building rotates the camera without initiating a walk.
+    const { portal } = await readStats(p);
     await p.mouse.move(portal.x, portal.y);
     await p.mouse.down();
     await p.mouse.move(portal.x + 54, portal.y + 33, { steps: 4 });
@@ -181,9 +232,10 @@ async function desktop(address, mode) {
         released.tick,
     );
     assert.equal(await p.locator('#entryHint').isVisible(), false);
-    await p.mouse.click(portal.x, portal.y);
-    await verifyHint(p);
-    assert.equal(await p.locator('#entryHint').isVisible(), false);
+    assert.equal((await readStats(p)).destination, null);
+    assert.equal((await readStats(p)).player.y, released.player.y);
+    await resetCamera(p);
+    await floorClick(p, 550, 410);
     await p.locator('#action').dblclick();
     await p.getByText('파티 2명 · AI 동료').waitFor({ timeout: 4000 });
     await p.waitForFunction(
@@ -196,8 +248,7 @@ async function desktop(address, mode) {
                 Math.abs(teammate.x - (player.x - player.fy * 29.4)) < 10 &&
                 Math.abs(teammate.y - (player.y + player.fx * 29.4)) < 10 &&
                 audio === 'running' &&
-                feedback.join === 1 &&
-                feedback.gate >= 1
+                feedback.join === 1
             );
         },
         null,
@@ -215,7 +266,10 @@ async function desktop(address, mode) {
         return button;
     };
     for (const action of ['solo', 'multi']) {
-        await enterHall(p);
+        if (action === 'solo') {
+            await approachByClick(p);
+            await waitRoom(p, 'soulmori');
+        } else await enterHall(p);
         await ready(p, mode);
         assert.equal(p.workers().length, 1);
         const hallWorker = p.workers()[0];
@@ -225,6 +279,7 @@ async function desktop(address, mode) {
             await changed(p, { x: player.x + 8, dx: 1 });
             await p.keyboard.up('d');
             await changed(p, { dx: 0, dy: 0 });
+            await floorClick(p, 420, 335);
             await choosePad(p, 'equipment');
             await fixture('equipment', 'panel');
             assert.equal(p.workers()[0], hallWorker);
@@ -254,7 +309,7 @@ async function desktop(address, mode) {
     assert.equal(workers.length, 7);
     console.log(
         mode +
-            ': WASD/blur, entry hint, door rearm, party, equipment panel, solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
+            ': WASD/blur, ground and building clicks, manual override, door rearm, party, equipment panel, solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
     );
     await p.close();
 }
@@ -292,13 +347,24 @@ async function touch(address) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
     await changed(p, { dx: 0, dy: 0 });
     assert.equal(await p.locator('#stick i').evaluate((n) => n.style.transform), '');
-    const { portal } = await readStats(p);
     assert.equal((await readStats(p)).localPointer, 'hidden');
-    await p.touchscreen.tap(45, 140); // Empty plaza, not an interaction target.
+    await p.touchscreen.tap(45, 140); // Ray falls beyond the playable map.
     await p.waitForTimeout(120);
     assert.equal((await readStats(p)).localPointer, 'hidden');
+    assert.equal((await readStats(p)).destination, null);
+    const from = await readStats(p);
+    await p.touchscreen.tap(280, 610);
+    await pointerState('tap');
+    await walking(p, from);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await changed(p, { dx: cos, dy: -sin });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await changed(p, { dx: 0, dy: 0 });
+    assert.equal((await readStats(p)).destination, null);
+    await pointerState('hidden');
     await p.mouse.move(95, 130);
     await pointerState('cursor');
+    const { portal } = await readStats(p);
     const dragStart = { x: portal.x, y: portal.y, id: 2 };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [dragStart] });
     await cdp.send('Input.dispatchTouchEvent', {
@@ -315,6 +381,7 @@ async function touch(address) {
         start.cameraYaw,
     );
     assert.equal(await p.locator('#entryHint').isVisible(), false);
+    assert.equal((await readStats(p)).destination, null);
     // AI residents keep walking during the hybrid mouse and drag checks.
     const { residents } = await readStats(p);
     const resident = residents.find(({ x, y }) => x > 30 && x < 355 && y > 100 && y < 650);
@@ -325,13 +392,15 @@ async function touch(address) {
     assert.equal((await readStats(p)).textureUploads, 0);
     await p.getByText('파티 2명 · AI 동료').waitFor();
     await pointerState('hidden');
-    const gate = (await readStats(p)).portal;
+    const previous = await readStats(p);
+    const gate = previous.portal;
     await p.touchscreen.tap(gate.x, gate.y);
     await pointerState('tap');
-    await verifyHint(p);
+    await walking(p, previous);
+    await waitRoom(p, 'soulmori');
     await pointerState('hidden');
     console.log(
-        'mobile: joystick/cancel, no empty tap/drag marker, hybrid mouse, resident and portal tap feedback, expiry',
+        'mobile: joystick override, ignored off-map tap, ground walk, rotation only on drag, hybrid mouse, resident and portal tap feedback, expiry',
     );
     await p.close();
 }
@@ -387,7 +456,14 @@ async function buildingEntry(address) {
     await ready(p, 'transfer');
     await approachDoor(p);
     await p.keyboard.up('w');
-    await leaveDoor(p);
+    await p.keyboard.down('s');
+    await p.waitForFunction(() => {
+        const { player, door } = JSON.parse(
+            globalThis.document.documentElement.dataset.renderStats,
+        );
+        return player.y > door.y + door.height + 10;
+    });
+    await p.keyboard.up('s');
     const { tick } = await readStats(p);
     await p.waitForFunction(
         (t) =>

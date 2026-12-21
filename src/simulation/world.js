@@ -1,3 +1,4 @@
+import { contains, walkPath } from './walk-path.js';
 import { residents, village } from '../config.js';
 
 const neutral = Object.freeze({ dx: 0, dy: 0 });
@@ -13,10 +14,6 @@ const startPose = ({ start: [x, y] }) => ({
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const finitePoint = (x, y) => Number.isFinite(x) && Number.isFinite(y);
 
-function contains(rect, x, y) {
-    return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-}
-
 export class VillageWorld {
     #blocks;
     #entrances;
@@ -30,7 +27,8 @@ export class VillageWorld {
     #lockedDoor;
     #visible = true;
     #bounds;
-    #destination;
+    #path = [];
+    #marker = null;
 
     constructor({ checkpoint, blocks, entrances, bounds }) {
         this.#bounds = bounds;
@@ -61,7 +59,7 @@ export class VillageWorld {
         this.#visible = visible;
         if (!visible) {
             this.#entryTicks = 0;
-            this.#destination = undefined;
+            this.#path = [];
         }
     }
 
@@ -102,9 +100,11 @@ export class VillageWorld {
     }
     releaseInput() {
         this.#input = neutral;
+        this.#path = [];
     }
-    select({ residentIndex, portalId, x, y, pointerType }) {
-        if (finitePoint(x, y)) this.#actions.push({ residentIndex, portalId, x, y, pointerType });
+    select({ residentIndex, portalId, target, x, y, pointerType }) {
+        if (finitePoint(x, y))
+            this.#actions.push({ residentIndex, portalId, target, x, y, pointerType });
     }
     setParty(attached) {
         this.#actions.push({ attached });
@@ -118,7 +118,7 @@ export class VillageWorld {
         };
     }
 
-    #stepActor(pose, command, distance) {
+    #stepActor(pose, command, distance, routed = false) {
         // AI and human move through this exact same input contract.
         pose.dx = clamp(command.dx, -1, 1);
         pose.dy = clamp(command.dy, -1, 1);
@@ -134,6 +134,12 @@ export class VillageWorld {
         const { left, right, top, bottom } = this.#bounds ?? village.bounds;
         const x = clamp(pose.x + (pose.dx / length) * distance, left, right);
         const y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
+        // A planned segment is already clear. Axis sliding here would skew it at corners.
+        if (routed) {
+            pose.x = x;
+            pose.y = y;
+            return;
+        }
         // Resolve each axis separately so diagonal input slides along walls.
         if (!this.#blocks.some((rect) => contains(rect, x, pose.y))) pose.x = x;
         if (!this.#blocks.some((rect) => contains(rect, pose.x, y))) pose.y = y;
@@ -176,12 +182,24 @@ export class VillageWorld {
                 ) {
                     this.#selected = residentIndex;
                     this.#party ??= residentIndex;
-                } else if (this.#entrances.some((entry) => entry.id === portalId)) {
-                    if (this.#bounds) {
-                        this.#destination = this.#entrances.find((e) => e.id === portalId).door;
-                        this.#lockedDoor = undefined;
-                    } else events.push({ type: 'entry-hint', id: portalId });
-                } else continue;
+                } else {
+                    const entry = this.#entrances.find((e) => e.id === portalId);
+                    const target = entry
+                        ? {
+                              x: entry.door.x + entry.door.width / 2,
+                              y: entry.door.y + entry.door.height / 2,
+                          }
+                        : action.target;
+                    if (!finitePoint(target?.x, target?.y)) continue;
+                    this.#path = walkPath(
+                        this.#poses[0],
+                        target,
+                        this.#bounds ?? village.bounds,
+                        this.#blocks,
+                    );
+                    if (!this.#path.length) continue;
+                    if (entry) this.#lockedDoor = undefined;
+                }
                 if (action.pointerType === 'touch')
                     events.push({ type: 'touch-interaction', x, y });
             }
@@ -198,22 +216,26 @@ export class VillageWorld {
             i === 0 ? this.#input : this.#aiInput(i, timeMs),
         );
         const player = this.#poses[0];
-        if (this.#input.dx || this.#input.dy) this.#destination = undefined;
-        if (this.#destination) {
-            const door = this.#destination;
-            const dx = door.x + door.width / 2 - player.x,
-                dy = door.y + door.height / 2 - player.y;
+        if (!this.#visible || this.#input.dx || this.#input.dy) this.#path = [];
+        const waypoint = this.#path[0];
+        if (waypoint) {
+            const dx = waypoint.x - player.x,
+                dy = waypoint.y - player.y;
             const length = Math.hypot(dx, dy);
-            if (length < 0.01) this.#destination = undefined;
-            else
-                inputs[0] = {
-                    dx: dx / Math.max(distance, length),
-                    dy: dy / Math.max(distance, length),
-                };
+            const step = Math.max(distance, length);
+            inputs[0] = { ...this.#input, dx: dx / step, dy: dy / step };
+            if (length <= distance) this.#path.shift();
+        }
+        const marker = this.#path.at(-1) ?? null;
+        if (marker !== this.#marker) {
+            this.#marker = marker;
+            events.push({ type: 'destination', point: marker });
         }
         const oldX = player.x,
             oldY = player.y;
-        this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));
+        this.#poses.forEach((pose, i) =>
+            this.#stepActor(pose, inputs[i], distance, i === 0 && !!waypoint),
+        );
         this.#advanceEntry(events, clock, player.x !== oldX || player.y !== oldY);
         if (this.#party !== null) {
             const mate = this.#poses[this.#party];

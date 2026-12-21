@@ -47,7 +47,7 @@ function reflectParty(member) {
     $('action').textContent = member === null ? '손잡기' : '손 놓기';
 }
 function teardownVillage(scene) {
-    hideEntry(scene);
+    hideEntry();
     cancelAnimationFrame(scene.frame);
     scene.input?.dispose();
     scene.renderer?.dispose();
@@ -71,43 +71,34 @@ async function fail(scene, error) {
     teardownVillage(scene);
     await scene.host?.close();
 }
-function hideEntry(scene) {
-    clearTimeout(scene.hintTimer);
+function hideEntry() {
     entryHint.hidden = true;
     entryProgress.hidden = true;
     entryProgress.value = 0;
 }
 function entryEvent(scene, event) {
-    if (event.type === 'entry-cancel') return hideEntry(scene);
+    if (event.type === 'entry-cancel') return hideEntry();
     if (document.hidden) return;
     const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
     if (!portal) return;
     if (event.type === 'enter') return void enterPortal(scene, portal);
-    if (event.type === 'entry-hint') {
-        if (!entryProgress.hidden) return;
-        clearTimeout(scene.hintTimer);
+    if (entryProgress.hidden) {
         $('entryText').textContent =
-            portal.name + ' · 입구에 ' + village.entryDelayMs / 1000 + '초간 서면 입장해요';
-        scene.hintTimer = setTimeout(() => hideEntry(scene), 2000);
-    } else {
-        if (entryProgress.hidden) {
-            clearTimeout(scene.hintTimer);
-            $('entryText').textContent =
-                portal.name + (portal.surface === 'panel' ? ' 여는 중' : ' 입장 중');
-            entryProgress.hidden = false;
-        }
-        entryProgress.value = event.progress;
+            portal.name + (portal.surface === 'panel' ? ' 여는 중' : ' 입장 중');
+        entryProgress.hidden = false;
     }
+    entryProgress.value = event.progress;
     if (entryHint.hidden) scene.sound?.play('gate');
     entryHint.hidden = false;
 }
 document.addEventListener('visibilitychange', () => {
     if (current.phase !== 'village') return;
-    if (document.hidden) hideEntry(current);
+    if (document.hidden) hideEntry();
     current.host.send({ type: 'visibility', visible: !document.hidden && !current.panel });
 });
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
+    if (event.type === 'destination') scene.destination = event.point;
     if (event.type === 'party') {
         if (scene.phase === 'village' && event.member !== null && event.member !== scene.member)
             scene.sound?.play('join');
@@ -152,6 +143,7 @@ function draw(scene, nowMs) {
             const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport, {
                 pointerType,
                 touchRing: scene.touchRing,
+                destination: scene.destination,
                 nowMs,
             });
             if (debug && stats) {
@@ -160,6 +152,7 @@ function draw(scene, nowMs) {
                 const audio = scene.sound?.snapshot();
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
+                    destination: scene.destination ?? null,
                     room: scene.room?.portal.id ?? null,
                     pads: scene.room
                         ? scene.portals.map(({ id, x, y, surface }) => ({
@@ -259,7 +252,8 @@ async function startVillage(checkpoint, room = null) {
         document.documentElement.dataset.simulationMode = host.mode;
         if (room) {
             reflectParty(scene.member);
-            $('hint').textContent = '장판을 누르거나 위에 1초간 서세요';
+            $('hint').textContent =
+                `장판을 누르거나 위에 ${village.entryDelayMs / 1000}초간 서세요`;
         } else $('hint').innerHTML = uiHint;
         scene.frame = requestAnimationFrame((nowMs) => draw(scene, nowMs));
     } catch (error) {
@@ -297,7 +291,7 @@ function roomSpawn(checkpoint, { spawn, bounds }) {
 async function enterPortal(scene, portal) {
     if (current !== scene || scene.phase !== 'village' || scene.panel) return;
     if (portal.surface === 'panel') {
-        hideEntry(scene);
+        hideEntry();
         scene.input.dispose();
         scene.input = null;
         scene.lastInput = null;

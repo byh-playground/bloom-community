@@ -15,7 +15,7 @@ export const directions = [
 export const residentScale = 0.7;
 export const village = {
     tickRate: 20,
-    entryDelayMs: 1000,
+    entryDelayMs: 300,
     maxCatchupSteps: 3,
     speedPxPerSecond: 125,
     bounds: { left: 35, right: W - 35, top: 65, bottom: H - 35 },
