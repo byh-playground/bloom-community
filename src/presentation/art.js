@@ -36,9 +36,9 @@ function label(c, value, x, y, color, size = 13) {
     c.strokeStyle = '#132024';
     c.lineWidth = 3;
     c.lineJoin = 'round';
-    c.strokeText(value, x, y);
+    c.strokeText(value, x, y, c.canvas.width - 6);
     c.fillStyle = color;
-    c.fillText(value, x, y);
+    c.fillText(value, x, y, c.canvas.width - 6);
 }
 function pointer(c, resident, named) {
     path(
@@ -60,7 +60,7 @@ export function bakeVillage(atlas, residents, map) {
     const signs = map.portals.map((p) =>
         image(atlas, 144, 36, (c) => {
             label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
-            if (!p.previewUrl) label(c, p.error ? '연결 실패' : '준비 중', 72, 30, '#e1ece9', 11);
+            if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
         }),
     );
     const halo = image(

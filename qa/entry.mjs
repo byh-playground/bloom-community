@@ -25,6 +25,7 @@ export async function leaveDoor(p) {
 
 // A returned party must stay put for longer than the 20-tick entry duration.
 export async function verifyReturn(p) {
+    await waitRoom(p, null);
     const { tick, player, door } = await stats(p);
     assert.ok(player.y >= door.y && player.y < door.y + door.height);
     await p.waitForFunction(
@@ -38,7 +39,7 @@ export async function verifyReturn(p) {
     assert.equal(await p.locator('#entryProgress').isVisible(), false);
 }
 
-export async function approachDoor(p) {
+export async function approachDoor(p, name = '소울모리') {
     await resetCamera(p);
     const { door, player } = await stats(p);
     if (player.y < door.y + door.height) await leaveDoor(p);
@@ -72,12 +73,62 @@ export async function approachDoor(p) {
     );
     const { player: atDoor } = await stats(p);
     assert.ok(atDoor.y >= door.y && atDoor.y < door.y + door.height);
-    assert.match(await p.locator('#entryHint').textContent(), /소울모리/);
+    assert.ok((await p.locator('#entryHint').textContent()).includes(name));
 }
 
-export async function enterGame(p) {
+export async function waitRoom(p, id) {
+    await p.waitForFunction(
+        (room) => {
+            const data = globalThis.document.documentElement.dataset;
+            const view = JSON.parse(data.renderStats ?? '{}');
+            return data.scene === 'village' && view.room === room && view.tick > 0;
+        },
+        id,
+        { timeout: 12000 },
+    );
+}
+
+export async function enterHall(p) {
     await approachDoor(p);
-    // Keep W pressed against the wall. The feet are stationary despite held input.
-    await p.locator('#game iframe').waitFor({ timeout: 5000 });
+    // Holding W against the wall must still allow entry.
+    await waitRoom(p, 'soulmori');
     await p.keyboard.up('w');
+    assert.equal(await p.locator('#game iframe').count(), 0);
+}
+
+export async function choosePad(p, id) {
+    const { pads } = await stats(p);
+    const pad = pads.find((item) => item.id === id);
+    assert.ok(pad, 'Missing hall pad: ' + id);
+    await p.mouse.click(pad.screen.x, pad.screen.y);
+}
+
+export async function enterGame(p, id = 'solo') {
+    await enterHall(p);
+    await choosePad(p, id);
+    await p.locator('#game[data-surface=game] iframe').waitFor({ timeout: 10000 });
+}
+
+export async function verifyHallReturn(p) {
+    await p.locator('#game iframe').waitFor({ state: 'detached' });
+    await waitRoom(p, 'soulmori');
+    const { tick } = await stats(p);
+    await p.waitForFunction(
+        (t) => {
+            const view = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats ?? '{}',
+            );
+            return view.room === 'soulmori' && view.tick >= t + 25;
+        },
+        tick,
+        { timeout: 5000 },
+    );
+    assert.equal(await p.locator('#game iframe').count(), 0);
+    assert.equal(await p.locator('#entryProgress').isVisible(), false);
+}
+
+export async function leaveHall(p, viaPad = false) {
+    if (viaPad) await choosePad(p, 'exit');
+    else await p.locator('#leaveRoom').click();
+    await waitRoom(p, null);
 }

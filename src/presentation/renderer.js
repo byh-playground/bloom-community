@@ -73,14 +73,19 @@ export function createRenderer(canvas, residents, map) {
     function draw(frame, party, camera, { pointerType, touchRing, nowMs }) {
         if (disposed) return null;
         const elapsedMs = frame.timeMs;
-        if (!c.beginFrame({ clearColor: [0.98, 0.84, 0.65, 1] })) return null;
+        if (
+            !c.beginFrame({
+                clearColor: map.indoor ? [0.086, 0.062, 0.14, 1] : [0.98, 0.84, 0.65, 1],
+            })
+        )
+            return null;
         const occluded = world.ground(camera, frame.sample(residents[0].id, 0));
         const { dpr, right, project } = camera;
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         characters.length = 0;
         frame.forEach((pose, id) => {
             const index = byId.get(id);
-            if (index === undefined) return;
+            if (index === undefined || (map.indoor && index !== 0 && index !== party)) return;
             const facing = spin(pose.fx, pose.fy, right);
             const motion = gait.sample(
                 id,
@@ -174,6 +179,11 @@ export function createRenderer(canvas, residents, map) {
         lens.draw(camera);
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         map.portals.forEach((portal, i) => {
+            if (map.indoor) {
+                const anchor = project(portal.x, portal.y + portal.radius + 3, 0);
+                c.drawRegion(art.signs[i], Math.round(anchor.x - 72), Math.round(anchor.y - 2));
+                return;
+            }
             const point = project(portal.x, portal.y, portal.signHeight ?? 55);
             // Keep signs out of the player's silhouette while passing behind a roof.
             if (
@@ -193,7 +203,7 @@ export function createRenderer(canvas, residents, map) {
                 visual = art.people[index];
             const head = project(x, y, (-swing.headY + 21) * residentScale);
             sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
-            if (index !== 0 || !occluded)
+            if (!map.indoor && (index !== 0 || !occluded))
                 directions.forEach(({ x: dx, y: dy }, j) => {
                     const held = dx * input.x + dy * input.y > 0.25;
                     c.drawRegion(
@@ -202,7 +212,7 @@ export function createRenderer(canvas, residents, map) {
                         Math.round(foot.y + 6),
                     );
                 });
-            if (index === 0 && pointerType === 'touch') continue;
+            if (map.indoor || (index === 0 && pointerType === 'touch')) continue;
             const cursor = project(cx, cy);
             if (cursor.depth < 50) continue;
             const body = project(x, y, 26 * residentScale);
@@ -237,7 +247,18 @@ export function createRenderer(canvas, residents, map) {
     }
     return {
         draw,
-        pick: (camera, x, y) => pick(camera, map.buildings, characters, x, y),
+        pick(camera, x, y) {
+            if (!map.indoor) return pick(camera, map.buildings, characters, x, y);
+            const point = camera.worldPoint(x, y);
+            const pad = map.portals.find((p) => {
+                const label = camera.project(p.x, p.y + p.radius + 3, 0);
+                return (
+                    Math.hypot(p.x - point.x, p.y - point.y) <= p.radius + 3 ||
+                    (Math.abs(label.x - x) < 45 && Math.abs(label.y + 8 - y) < 14)
+                );
+            });
+            return pad ? { portalId: pad.id } : null;
+        },
         dispose() {
             if (disposed) return;
             disposed = true;

@@ -29,8 +29,11 @@ export class VillageWorld {
     #entryTicks = 0;
     #lockedDoor;
     #visible = true;
+    #bounds;
+    #destination;
 
-    constructor({ checkpoint, blocks, entrances }) {
+    constructor({ checkpoint, blocks, entrances, bounds }) {
+        this.#bounds = bounds;
         this.#blocks = blocks;
         this.#entrances = entrances;
         this.#poses = (checkpoint?.poses ?? residents.map(startPose)).map((pose) => ({
@@ -56,12 +59,20 @@ export class VillageWorld {
 
     setVisible(visible) {
         this.#visible = visible;
-        if (!visible) this.#entryTicks = 0;
+        if (!visible) {
+            this.#entryTicks = 0;
+            this.#destination = undefined;
+        }
     }
 
     #doorAtPlayer() {
         const { x, y } = this.#poses[0];
-        return this.#entrances.find(({ door }) => contains(door, x, y));
+        return this.#entrances.find(({ door }) =>
+            this.#bounds
+                ? Math.hypot(x - door.x - door.width / 2, y - door.y - door.height / 2) <=
+                  door.width / 2
+                : contains(door, x, y),
+        );
     }
 
     #advanceEntry(events, clock, moved) {
@@ -120,7 +131,7 @@ export class VillageWorld {
             pose.fx = pose.dx / length;
             pose.fy = pose.dy / length;
         }
-        const { left, right, top, bottom } = village.bounds;
+        const { left, right, top, bottom } = this.#bounds ?? village.bounds;
         const x = clamp(pose.x + (pose.dx / length) * distance, left, right);
         const y = clamp(pose.y + (pose.dy / length) * distance, top, bottom);
         // Resolve each axis separately so diagonal input slides along walls.
@@ -166,7 +177,10 @@ export class VillageWorld {
                     this.#selected = residentIndex;
                     this.#party ??= residentIndex;
                 } else if (this.#entrances.some((entry) => entry.id === portalId)) {
-                    events.push({ type: 'entry-hint', id: portalId });
+                    if (this.#bounds) {
+                        this.#destination = this.#entrances.find((e) => e.id === portalId).door;
+                        this.#lockedDoor = undefined;
+                    } else events.push({ type: 'entry-hint', id: portalId });
                 } else continue;
                 if (action.pointerType === 'touch')
                     events.push({ type: 'touch-interaction', x, y });
@@ -184,6 +198,19 @@ export class VillageWorld {
             i === 0 ? this.#input : this.#aiInput(i, timeMs),
         );
         const player = this.#poses[0];
+        if (this.#input.dx || this.#input.dy) this.#destination = undefined;
+        if (this.#destination) {
+            const door = this.#destination;
+            const dx = door.x + door.width / 2 - player.x,
+                dy = door.y + door.height / 2 - player.y;
+            const length = Math.hypot(dx, dy);
+            if (length < 0.01) this.#destination = undefined;
+            else
+                inputs[0] = {
+                    dx: dx / Math.max(distance, length),
+                    dy: dy / Math.max(distance, length),
+                };
+        }
         const oldX = player.x,
             oldY = player.y;
         this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));

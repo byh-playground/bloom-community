@@ -1,4 +1,4 @@
-import { enterGame, verifyReturn } from './entry.mjs';
+import { enterHall, choosePad, leaveHall, verifyHallReturn, verifyReturn } from './entry.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
@@ -33,7 +33,7 @@ try {
         });
     });
     let standalone = await page.context().newPage();
-    await standalone.goto(soulmori + '?bloomCommunity=1');
+    await standalone.goto(soulmori + '?bloomCommunity=2');
     await standalone.locator('[data-play]').waitFor();
     assert.equal(await standalone.locator('[data-community-return]').count(), 0);
     const standaloneSave = () =>
@@ -46,7 +46,7 @@ try {
             save.dispose();
             return record;
         });
-    const before = await standaloneSave();
+    const before = JSON.parse(await standaloneSave());
     await standalone.close();
     await page.bringToFront();
 
@@ -61,11 +61,24 @@ try {
     await page.getByText('파티 2명 · AI 동료').waitFor();
 
     const game = page.frameLocator('#game iframe');
-    await enterGame(page);
-    await game.locator('[data-play]').waitFor({ state: 'attached' });
-    await page.locator('#game[data-bridge=ready]').waitFor();
-    assert.equal(await page.workers().length, 0);
-    assert.equal(await game.locator('[data-community-return]').isVisible(), true);
+    await enterHall(page);
+    const openPad = async (id) => {
+        await choosePad(page, id);
+        await page.locator('#game[data-action="' + id + '"][data-bridge=ready]').waitFor();
+    };
+    const closePanel = async () => {
+        await page.locator('#panelClose').click();
+        await verifyHallReturn(page);
+    };
+    await openPad('help');
+    await game.locator('.shrine-guide').waitFor();
+    await closePanel();
+    await openPad('showcase');
+    await game.locator('[data-demo="3"]').click();
+    await game.locator('[data-demo="3"][aria-pressed=true]').waitFor();
+    await closePanel();
+    await openPad('equipment');
+    await game.locator('.gear-route').waitFor();
 
     // A same-origin sibling has the wrong Window identity, even with the correct IDs.
     await page.evaluate(() => {
@@ -83,20 +96,23 @@ try {
     );
     assert.equal(await page.locator('#game[data-bridge=ready]').count(), 1);
 
-    await game.locator('[data-play]').click();
+    await closePanel();
+    await openPad('solo');
     await game.locator('#raid-exit').waitFor({ timeout: 25000 });
     await page.locator('#game[data-bridge=ready]').waitFor();
     const raid = page
         .frames()
-        .find((f) => /bloom-soulmori\/\?bloomCommunity=1#\/raid\//.test(f.url()));
+        .find((f) => /bloom-soulmori\/\?bloomCommunity=2#\/raid\//.test(f.url()));
     assert.ok(raid, 'existing raid route did not start');
-    const mode = await raid.evaluate(
-        () =>
-            JSON.parse(
-                globalThis.sessionStorage.getItem('bloom:soulmori:community-practice:progress'),
-            ).run.mode,
-    );
-    assert.equal(mode, 'local');
+    const run = await raid.evaluate(async () => {
+        const { createProgressSave } = await import('/bloom-soulmori/src/progression/storage.js');
+        const save = createProgressSave(() => 1);
+        await save.load();
+        const run = save.data.run;
+        save.dispose();
+        return run;
+    });
+    assert.equal(run.mode, 'local');
     await game.locator('#canvas-container canvas').waitFor({ timeout: 30000 });
     const timer = await game.locator('#raid-timer').textContent();
     await raid.waitForFunction(
@@ -107,32 +123,29 @@ try {
     assert.deepEqual(requests, []);
     page.once('dialog', (dialog) => dialog.accept());
     await game.getByRole('button', { name: '마을로 돌아가기' }).click();
-    await readyVillage();
-    await verifyReturn(page);
-    await page.getByText('파티 2명 · AI 동료').waitFor();
-    assert.equal(await page.locator('#game iframe').count(), 0);
-
-    await enterGame(page);
-    await page.locator('#game[data-bridge=ready]').waitFor();
-    await game.locator('[data-community-return]').click();
-    await readyVillage();
+    await verifyHallReturn(page);
+    // The relay is deliberately blocked. Multiplayer must not create a local run.
+    await openPad('multi');
+    await game.locator('[data-recovery-back]').click();
+    await verifyHallReturn(page);
+    await leaveHall(page, true);
     await verifyReturn(page);
     await page.getByText('파티 2명 · AI 동료').waitFor();
     const launches = await page.evaluate(() =>
         globalThis.bloomQABridge.filter((x) => x.type === 'connected'),
     );
-    assert.equal(new Set(launches.map((x) => x.launchId)).size, 2);
-    assert.ok(
-        new Set(launches.filter((x) => x.launchId === launches[0].launchId).map((x) => x.bootId))
-            .size >= 2,
-    );
+    assert.equal(new Set(launches.map((x) => x.launchId)).size, 5);
     standalone = await page.context().newPage();
     await standalone.goto(soulmori);
     await standalone.locator('[data-play]').waitFor();
-    assert.equal(await standaloneSave(), before);
+    const after = JSON.parse(await standaloneSave());
+    assert.equal(after.run, null);
+    assert.equal(after.lastResult.id, run.id);
+    assert.equal(after.lastResult.status, 'abandoned');
+    assert.deepEqual(after.clears, before.clears);
     assert.deepEqual(errors, []);
     console.log(
-        'PASS standalone menu, wrong sender ignored, local raid progressed, in-game return, party restored, reentry, no relay requests',
+        'PASS three panels, wrong sender ignored, direct local raid, shared settlement, party restored, no solo relay requests, offline multi rejected',
     );
 } finally {
     await browser.close();
