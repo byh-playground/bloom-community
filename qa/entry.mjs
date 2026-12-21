@@ -99,7 +99,7 @@ export async function waitStandby(p) {
 // Serve only the client document. Each activation creates its own UI and
 // cleanup through the real SDK. Tokens distinguish a reload from a DOM swap.
 export function fixtureHTML(sdk, actions) {
-    return `<!doctype html><title>Standby fixture</title><body><script type="module">
+    return `<!doctype html><title>Standby fixture</title><link rel="modulepreload" data-community-entry href="${sdk}"><body><script type="module">
         import {joinCommunity} from ${JSON.stringify(sdk)};
         const state=document.body.dataset;
         state.document=crypto.randomUUID();
