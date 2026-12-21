@@ -1,3 +1,4 @@
+import { selectRoomProfile } from '../../vendor/game-server.js';
 import { W, H } from '../config.js';
 import { validAction } from './bridge.js';
 import {
@@ -18,6 +19,7 @@ export function readActions(actions) {
             const { id, name, surface } = item ?? {};
             if (
                 id === 'exit' ||
+                id === 'ready' ||
                 valid.has(id) ||
                 !validAction(id, surface) ||
                 typeof name !== 'string' ||
@@ -48,6 +50,7 @@ function inside({ left, right, top, bottom }, x, y) {
 
 function readPads(portal, { bounds, pads }, icons) {
     const remaining = new Map(portal.actions.map((a) => [a.id, a]));
+    if (portal.rooms) remaining.set('ready', { id: 'ready', name: '준비하기', surface: 'ready' });
     remaining.set('exit', { id: 'exit', name: '광장으로', surface: 'exit' });
     const portals = [];
     for (const pad of pads) {
@@ -88,6 +91,35 @@ function validObject(o, texture) {
         o.faces.length > 0 &&
         o.faces.every((f) => validFace(f, texture))
     );
+}
+
+// Unprofiled games only advertise personal actions.
+export function roomProfile(portal, count) {
+    if (portal.rooms === undefined)
+        return count === 1 ? { actions: portal.actions.map((a) => a.id) } : null;
+    const profile = selectRoomProfile(portal.rooms, count);
+    if (!profile) return null;
+    if (count > 1 && !portal.actions.some((a) => a.id === profile.startAction && a.party))
+        return null;
+    if (
+        profile.actions.some(
+            (id) =>
+                id !== 'ready' &&
+                !portal.actions.some((a) => a.id === id && (count === 1 || a.surface === 'panel')),
+        )
+    )
+        return null;
+    return profile;
+}
+export function roomLayout(portal, interior, count) {
+    const profile = roomProfile(portal, count);
+    if (!profile) throw Error('Unsupported room size');
+    const portals = interior.allPads.filter(
+        (p) => p.id === 'exit' || profile.actions.includes(p.id),
+    );
+    if (portal.rooms && portals.length !== profile.actions.length + 1)
+        throw Error('Missing room pads');
+    return { ...interior, portals, profile };
 }
 
 export async function hallMap(portal) {
@@ -136,6 +168,7 @@ export async function hallMap(portal) {
         blocks: [],
         buildings: [],
         portals,
+        allPads: portals,
         bounds,
         spawn,
         scenery: { objects, texture: sheet ?? surface(1, 1).canvas },

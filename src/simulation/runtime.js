@@ -1,3 +1,4 @@
+import { createHallPresence } from './hall.js';
 import { createPlaza } from './plaza.js';
 import { tickTime } from '../../vendor/deterministic.js';
 import { createDeadlineScheduler, createLoop } from '../../vendor/simloop.js';
@@ -9,8 +10,12 @@ export function createSimulationRuntime(io, init) {
     if (init.plaza) return createPlaza(io, init);
     const world = new VillageWorld(init);
     const clock = tickTime(village);
+    const hall = createHallPresence(init, clock, (event) => io.emit(event));
     const publish = () =>
-        world.writeDisplay((tick, poses) => io.publish((bytes) => writeFrame(bytes, tick, poses)));
+        world.writeDisplay((tick, poses) => {
+            const revision = hall.append(tick, poses);
+            io.publish((bytes) => writeFrame(bytes, tick, poses, revision));
+        });
     let closed = false;
     const emptyInput = new Uint8Array();
 
@@ -47,6 +52,8 @@ export function createSimulationRuntime(io, init) {
         pulse: (nowMs) => loop.pulse(nowMs, { render: false }),
     });
     const commands = {
+        'hall-roster': hall.roster,
+        'hall-pose': hall.receive,
         input: ({ input }) => world.setInput(input),
         release: () => world.releaseInput(),
         visibility: ({ visible }) => world.setVisible(visible),

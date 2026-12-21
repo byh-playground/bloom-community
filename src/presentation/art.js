@@ -1,4 +1,5 @@
 import { estimateTextureAtlasLayers } from '../../vendor/rendering.js';
+import { readyStyles, readySize, paintToggle } from './hall.js';
 import { directions } from '../config.js';
 export const residentLabelSize = { width: 76, height: 20, originX: 38, originY: 71 };
 export const cursorSize = { width: 60, height: 24, originX: 0, originY: 5 };
@@ -9,7 +10,9 @@ const signSize = { width: 144, height: 36 },
 // Match the actual allocation order in bakeVillage. Keep the atlas small on
 // mobile without imposing a fixed number of games, residents or actions.
 export function villageAtlas(portals, residents) {
-    const regions = portals.map(() => signSize);
+    const regions = portals.filter((p) => p.surface !== 'ready').map(() => signSize);
+    if (portals.some((p) => p.surface === 'ready'))
+        for (let i = 0; i < readyStyles.length; i++) regions.push(readySize, signSize);
     regions.push(haloSize);
     for (let i = 0; i < residents.length; i++) {
         regions.push(
@@ -79,11 +82,26 @@ function pointer(c, resident, named) {
 // 2D drawing only generates static atlas pages. Play uses only the GameKit WebGL2 batch.
 export function bakeVillage(atlas, residents, map) {
     const signs = map.portals.map((p) =>
-        image(atlas, signSize.width, signSize.height, (c) => {
-            label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
-            if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
-        }),
+        p.surface === 'ready'
+            ? null
+            : image(atlas, signSize.width, signSize.height, (c) => {
+                  label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
+                  if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
+              }),
     );
+    const ready = map.portals.some((p) => p.surface === 'ready')
+        ? readyStyles.map((style) => ({
+              name: style.name,
+              pad: image(atlas, readySize.width, readySize.height, (c) => paintToggle(c, style)),
+              sign: image(atlas, signSize.width, signSize.height, (c) => {
+                  rect(c, 32, 3, 80, 20, style.color);
+                  rect(c, 35, 0, 74, 26, style.color);
+                  rect(c, 34, 4, 76, 18, '#211933');
+                  rect(c, 36, 2, 72, 22, '#211933');
+                  label(c, style.name, 72, 18, style.color, 14);
+              }),
+          }))
+        : null;
     const halo = image(
         atlas,
         haloSize.width,
@@ -118,5 +136,5 @@ export function bakeVillage(atlas, residents, map) {
             ),
         ),
     }));
-    return { signs, halo, people };
+    return { signs, ready, halo, people };
 }

@@ -219,6 +219,7 @@ async function siteData(site) {
             Object.assign(portal, {
                 previewUrl,
                 actions,
+                rooms: manifest.rooms,
                 interior: new URL(manifest.interior, url).href,
             });
         return { portal, block, building: { ...model, portal } };

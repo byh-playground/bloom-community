@@ -274,7 +274,7 @@ export function createPlazaLink({ session, worker, onError }) {
                 epoch,
                 roomId,
                 seats: seats.filter((s) => !s.away).map((s) => s.controlSeat),
-                partner: me?.partner,
+                chain: me?.chain,
                 invitedBy: me?.invitedBy,
                 openCount: edges.openCount,
                 directPeers: edges.directPeers,

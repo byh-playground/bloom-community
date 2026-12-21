@@ -158,15 +158,19 @@ async function play() {
         );
         const target = remote(synced);
         await b.page.mouse.click(target.x, target.y);
-        await wait(a.page, 'invitation', (m) => m.invitedBy === b.id && !m.partner);
+        await wait(a.page, 'invitation', (m) => m.invitedBy === b.id && m.chain.length === 1);
         await a.page.locator('#decline').click();
-        await wait(a.page, 'decline', (m) => !m.partner && !m.invitedBy);
+        await wait(a.page, 'decline', (m) => m.chain.length === 1 && !m.invitedBy);
         const again = remote(await readStats(b.page));
         await b.page.mouse.click(again.x, again.y);
-        await wait(a.page, 'second invitation', (m) => m.invitedBy === b.id && !m.partner);
+        await wait(
+            a.page,
+            'second invitation',
+            (m) => m.invitedBy === b.id && m.chain.length === 1,
+        );
         await a.page.locator('#action').click();
-        await wait(a.page, 'accept', (m) => m.partner === b.id);
-        await wait(b.page, 'party', (m) => m.partner === a.id);
+        await wait(a.page, 'accept', (m) => m.chain.length === 2 && m.chain.includes(b.id));
+        await wait(b.page, 'party', (m) => m.chain.length === 2 && m.chain.includes(a.id));
         await host.page.close();
         const successor = await wait(
             a.page,
@@ -179,7 +183,8 @@ async function play() {
             'confirmed after handover',
             (m) =>
                 m.host === a.id &&
-                m.partner === a.id &&
+                m.chain.length === 2 &&
+                m.chain.includes(a.id) &&
                 m.confirmedTick > successor.mesh.confirmedTick + 3,
         );
         await b.page.reload();
@@ -189,36 +194,77 @@ async function play() {
             (m) =>
                 m.you === b.id &&
                 m.host === a.id &&
-                m.partner === a.id &&
+                m.chain.length === 2 &&
+                m.chain.includes(a.id) &&
                 m.openCount === 1 &&
                 m.confirmedTick > 0,
         );
         assert.equal(resumed.mesh.roomId, initial.mesh.roomId);
         const { portal } = await readStats(a.page);
         await a.page.mouse.click(portal.x, portal.y);
-        await waitRoom(a.page, 'soulmori');
-        await waitStandby(a.page);
-        await wait(
-            b.page,
-            'authority while partner is in the hall',
-            (m) => m.host === b.id && m.epoch > successor.mesh.epoch && m.partner === a.id,
+        const halls = await Promise.all(
+            [a, b].map(async ({ page, id }) => {
+                await waitRoom(page, 'soulmori');
+                await waitStandby(page);
+                const view = await readStats(page);
+                assert.equal(view.hall.you, id);
+                assert.deepEqual([...view.hall.members].sort(), [a.id, b.id].sort());
+                assert.deepEqual(view.hall.ready, []);
+                assert.equal(view.handLinks, 0);
+                assert.deepEqual(view.pads.map((p) => p.id).sort(), [
+                    'equipment',
+                    'exit',
+                    'ready',
+                    'showcase',
+                ]);
+                return view.hall.roomId;
+            }),
         );
+        assert.ok(halls[0]);
+        assert.equal(halls[0], halls[1]);
         await leaveHall(a.page);
+        await wait(
+            a.page,
+            'released hand after exiting',
+            (m) => m.chain.length === 1 && m.chain[0] === a.id && m.seats.length === 1,
+        );
+        await b.page.waitForFunction(() => {
+            const view = JSON.parse(
+                globalThis.document.documentElement.dataset.renderStats ?? '{}',
+            );
+            return view.room === 'soulmori' && view.pads.some((p) => p.id === 'solo');
+        });
+        const solo = await readStats(b.page);
+        assert.deepEqual(solo.pads.map((p) => p.id).sort(), [
+            'equipment',
+            'exit',
+            'multi',
+            'showcase',
+            'solo',
+        ]);
+        await leaveHall(b.page);
         const back = await wait(
             a.page,
-            'party after hall',
-            (m) => m.you === a.id && m.host === b.id && m.partner === b.id && m.openCount === 1,
+            'plaza reunion',
+            (m, s) =>
+                m.host === a.id &&
+                m.chain.length === 1 &&
+                m.openCount === 1 &&
+                s.residents.some((r) => r.id === b.id),
         );
         assert.equal(back.mesh.roomId, initial.mesh.roomId);
         await wait(
             b.page,
-            'visible after return',
+            'separate after hall',
             (m, s) =>
-                m.partner === a.id && !!remote(s) && m.confirmedTick > back.mesh.confirmedTick + 2,
+                m.chain.length === 1 &&
+                m.chain[0] === b.id &&
+                !!remote(s) &&
+                m.confirmedTick > back.mesh.confirmedTick + 2,
         );
         assert.deepEqual(errors, []);
         console.log(
-            'Mutual party consent, host departure, continued confirmation, party resume and hall return passed',
+            'Mutual party consent, host departure, continued confirmation, chain resume, hall entry, solo pads and independent exit passed',
         );
     } finally {
         await browser.close();

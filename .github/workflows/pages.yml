@@ -47,6 +47,8 @@ jobs:
                 server/worker.js
                 server/coordinator.js
                 server/travel.js
+                server/hall.js
+                server/mesh.js
                 src/channel.js
                 vendor/game-server.js
                 wrangler.toml
