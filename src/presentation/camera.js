@@ -220,6 +220,7 @@ export function createVillageCamera(canvas, bounds) {
         right,
         up,
         forward,
+        refreshViewport: resize,
         follow,
         project,
         worldPoint,

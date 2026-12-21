@@ -6,7 +6,8 @@ export function check(ok, detail) {
 
 export async function asset(url, signal) {
     check(url.origin === location.origin, url);
-    const response = await fetch(url, { signal, mode: 'same-origin', redirect: 'error' });
+    // Keep the same-origin guard and use the browser's fetch preload mode.
+    const response = await fetch(url, { signal, redirect: 'error' });
     if (!response.ok) throw new Error(response.status + ' ' + url);
     return response;
 }

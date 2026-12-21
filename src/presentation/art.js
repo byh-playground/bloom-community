@@ -1,6 +1,27 @@
+import { estimateTextureAtlasLayers } from '../../vendor/rendering.js';
 import { directions } from '../config.js';
 export const residentLabelSize = { width: 76, height: 20, originX: 38, originY: 71 };
 export const cursorSize = { width: 60, height: 24, originX: 0, originY: 5 };
+const signSize = { width: 144, height: 36 },
+    haloSize = { width: 128, height: 128 },
+    keySize = { width: 13, height: 16 };
+
+// Match the actual allocation order in bakeVillage. Keep the atlas small on
+// mobile without imposing a fixed number of games, residents or actions.
+export function villageAtlas(portals, residents) {
+    const regions = portals.map(() => signSize);
+    regions.push(haloSize);
+    for (let i = 0; i < residents.length; i++) {
+        regions.push(
+            residentLabelSize,
+            cursorSize,
+            cursorSize,
+            ...Array(directions.length * 2).fill(keySize),
+        );
+    }
+    const page = { width: 512, height: 512 };
+    return { ...page, layers: estimateTextureAtlasLayers(regions, page) };
+}
 function image(atlas, width, height, draw, filter = 'nearest') {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -58,15 +79,15 @@ function pointer(c, resident, named) {
 // 2D drawing only generates static atlas pages. Play uses only the GameKit WebGL2 batch.
 export function bakeVillage(atlas, residents, map) {
     const signs = map.portals.map((p) =>
-        image(atlas, 144, 36, (c) => {
+        image(atlas, signSize.width, signSize.height, (c) => {
             label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
             if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
         }),
     );
     const halo = image(
         atlas,
-        128,
-        128,
+        haloSize.width,
+        haloSize.height,
         (c) => {
             const g = c.createRadialGradient(64, 64, 1, 64, 64, 64);
             g.addColorStop(0, '#fff8b5dc');
@@ -87,7 +108,7 @@ export function bakeVillage(atlas, residents, map) {
         ),
         keys: directions.map(({ key }) =>
             [false, true].map((active) =>
-                image(atlas, 13, 16, (c) => {
+                image(atlas, keySize.width, keySize.height, (c) => {
                     rect(c, 0, active ? 0 : 2, 12, 14, active ? resident.color : '#1a303b');
                     c.font = 'bold 9px system-ui';
                     c.textAlign = 'center';
