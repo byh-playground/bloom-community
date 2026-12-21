@@ -80,6 +80,61 @@ try {
     await openPad('equipment');
     await game.locator('.gear-route').waitFor();
 
+    // A short bag must not swallow input intended for the outer equipment page.
+    const content = game.locator('#app-content');
+    const bag = game.locator('.gear-bag-scroll');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    for (const [width, height] of [
+        [1100, 480],
+        [360, 640],
+        [640, 360],
+        [360, 640],
+    ]) {
+        await page.setViewportSize({ width, height });
+        const frame = await page.locator('#game iframe').elementHandle();
+        const doc = await frame.contentFrame();
+        await doc.waitForFunction(() => {
+            const n = globalThis.document.getElementById('app-content');
+            return n.scrollHeight > n.clientHeight;
+        });
+        await content.evaluate((n) => {
+            n.scrollTop = 0;
+        });
+        // On short landscape screens the bag starts below the fold. Reveal
+        // only its top so the gesture still has to scroll the outer page.
+        await bag.evaluate((n) => {
+            const outer = globalThis.document.getElementById('app-content');
+            const delta = n.getBoundingClientRect().top - outer.getBoundingClientRect().bottom + 28;
+            if (delta > 0) outer.scrollTop = delta;
+        });
+        const area = await content.boundingBox(),
+            box = await bag.boundingBox();
+        const x = box.x + box.width / 2,
+            y = Math.min(area.y + area.height - 10, box.y + box.height / 2);
+        assert.ok(y >= box.y && y <= box.y + box.height);
+        if (width > 760) {
+            await page.mouse.move(x, y);
+            await page.mouse.wheel(0, 480);
+        } else {
+            const swipe = (type, touchPoints) =>
+                cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+            await swipe('touchStart', [{ x, y, id: 1 }]);
+            for (let j = 1; j <= 7; j++) await swipe('touchMove', [{ x, y: y - j * 20, id: 1 }]);
+            await swipe('touchEnd', []);
+        }
+        await doc.waitForFunction(
+            () => {
+                const n = globalThis.document.getElementById('app-content');
+                return n.scrollTop > 0 && n.scrollTop + n.clientHeight >= n.scrollHeight - 1;
+            },
+            null,
+            { timeout: 3000 },
+        );
+    }
+
+    console.log('PASS equipment scroll over the bag with desktop wheel and touch');
+
     // A same-origin sibling has the wrong Window identity, even with the correct IDs.
     await page.evaluate(() => {
         const connected = globalThis.bloomQABridge.findLast((entry) => entry.type === 'connected');
@@ -97,6 +152,31 @@ try {
     assert.equal(await page.locator('#game[data-bridge=ready]').count(), 1);
 
     await closePanel();
+    // Portrait/landscape changes while the sheet is open must not offset the next tap.
+    const pad = await page.evaluate(
+        () =>
+            JSON.parse(globalThis.document.documentElement.dataset.renderStats).pads.find(
+                (p) => p.id === 'help',
+            ).screen,
+    );
+    await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: pad.x, y: pad.y, id: 1 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await game.locator('.shrine-guide').waitFor();
+    await closePanel();
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.setViewportSize({ width: 960, height: 540 });
+    // Wait for a projected frame at the new width, not just the backing canvas resize.
+    await page.waitForFunction(() => {
+        const view = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
+        return (
+            Math.abs(
+                view.pads.find((p) => p.id === 'equipment').screen.x - globalThis.innerWidth / 2,
+            ) < 1
+        );
+    });
     await openPad('solo');
     await game.locator('#raid-exit').waitFor({ timeout: 25000 });
     await page.locator('#game[data-bridge=ready]').waitFor();
@@ -134,7 +214,7 @@ try {
     const launches = await page.evaluate(() =>
         globalThis.bloomQABridge.filter((x) => x.type === 'connected'),
     );
-    assert.equal(new Set(launches.map((x) => x.launchId)).size, 5);
+    assert.equal(new Set(launches.map((x) => x.launchId)).size, 6);
     standalone = await page.context().newPage();
     await standalone.goto(soulmori);
     await standalone.locator('[data-play]').waitFor();

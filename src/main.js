@@ -15,6 +15,7 @@ import { prepareResidentAppearance } from './presentation/resident-appearance.js
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
+const journey = $('journey');
 const uiHint = $('hint').innerHTML;
 const entryHint = $('entryHint');
 const entryProgress = $('entryProgress');
@@ -57,6 +58,8 @@ function teardownVillage(scene) {
 async function fail(scene, error) {
     if (current !== scene) return;
     console.error(error);
+    journey.hidden = true;
+    canvas.removeAttribute('aria-busy');
     if (activeLaunch?.scene === scene) {
         removeLaunch(activeLaunch);
         gamePanel.hidden = true;
@@ -76,13 +79,29 @@ function hideEntry() {
     entryProgress.hidden = true;
     entryProgress.value = 0;
 }
+// Keep at most one pending interior per plaza. Prefetch only data and art
+// during a user's dwell. The game iframe never starts on a cancelled visit.
+function prepareInterior(scene, portal) {
+    if (scene.prepared?.portal !== portal) {
+        const result = hallMap(portal).then(
+            (map) => ({ map }),
+            (error) => ({ error }),
+        );
+        scene.prepared = { portal, result };
+    }
+    return scene.prepared.result;
+}
 function entryEvent(scene, event) {
-    if (event.type === 'entry-cancel') return hideEntry();
+    if (event.type === 'entry-cancel') {
+        scene.prepared = null;
+        return hideEntry();
+    }
     if (document.hidden) return;
     const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
     if (!portal) return;
     if (event.type === 'enter') return void enterPortal(scene, portal);
     if (entryProgress.hidden) {
+        if (!scene.room) prepareInterior(scene, portal);
         $('entryText').textContent =
             portal.name + (portal.surface === 'panel' ? ' 여는 중' : ' 입장 중');
         entryProgress.hidden = false;
@@ -93,7 +112,10 @@ function entryEvent(scene, event) {
 }
 document.addEventListener('visibilitychange', () => {
     if (current.phase !== 'village') return;
-    if (document.hidden) hideEntry();
+    if (document.hidden) {
+        hideEntry();
+        current.prepared = null;
+    }
     current.host.send({ type: 'visibility', visible: !document.hidden && !current.panel });
 });
 function onVillageEvent(scene, event) {
@@ -146,6 +168,11 @@ function draw(scene, nowMs) {
                 destination: scene.destination,
                 nowMs,
             });
+            if (stats && !scene.presented) {
+                scene.presented = true;
+                journey.hidden = true;
+                canvas.removeAttribute('aria-busy');
+            }
             if (debug && stats) {
                 const gate = scene.portals.find((p) => p.previewUrl);
                 const lot = scene.portals.find((p) => !p.previewUrl);
@@ -199,11 +226,18 @@ function attachInput(scene) {
 async function startVillage(checkpoint, room = null) {
     const scene = { phase: 'loading', room, checkpoint, member: null, frame: 0 };
     setCurrent(scene);
-    $('hint').textContent = '마을 여는 중…';
+    canvas.setAttribute('aria-busy', 'true');
+    journey.hidden = false;
+    journey.toggleAttribute('data-returning', !!checkpoint || !!room);
+    $('journeyTitle').textContent = room?.portal.name ?? '별빛 광장';
+    $('journeyStatus').textContent = room ? '실내를 불러오는 중…' : '광장을 불러오는 중…';
     try {
         if (room && !room.map) {
-            $('hint').textContent = room.portal.name + ' 실내를 여는 중…';
-            const interior = await hallMap(room.portal);
+            const pending = room.pending;
+            delete room.pending;
+            const result = pending ? await pending : { map: await hallMap(room.portal) };
+            if (result.error) throw result.error;
+            const interior = result.map;
             if (!interior.portals.some((p) => p.surface !== 'exit'))
                 throw Error('No usable game actions');
             paintPads(interior);
@@ -213,6 +247,7 @@ async function startVillage(checkpoint, room = null) {
         if (room && !checkpoint) checkpoint = roomSpawn(room.outside, map);
         scene.checkpoint = checkpoint;
         scene.portals = map.portals;
+        $('journeyStatus').textContent = '주민과 풍경을 준비하는 중…';
         const host = await createSimulationHost({
             runtimeModuleUrl: new URL('./simulation/runtime.js', import.meta.url),
             frameBytes: FRAME_BYTES,
@@ -308,7 +343,11 @@ async function enterPortal(scene, portal) {
         if (current !== scene) return;
         delete document.documentElement.dataset.simulationMode;
         if (!scene.room) {
-            return startVillage(null, { portal, outside: scene.checkpoint });
+            return startVillage(null, {
+                portal,
+                outside: scene.checkpoint,
+                pending: prepareInterior(scene, portal),
+            });
         }
         if (portal.surface === 'exit') {
             return startVillage(scene.room.outside);
@@ -334,6 +373,7 @@ let activeLaunch;
 function removeLaunch(launch) {
     launch.bridge.close();
     launch.frame.remove();
+    $('game-retry').onclick = null;
     activeLaunch = null;
 }
 function restoreVillage(launch) {
@@ -343,6 +383,9 @@ function restoreVillage(launch) {
     gamePanel.hidden = true;
     document.documentElement.removeAttribute('data-panel');
     if (portal.surface === 'panel') {
+        // The panel shifts the canvas with CSS. Removing a transform does not
+        // notify ResizeObserver after a phone rotates while the panel is open.
+        scene.camera.refreshViewport();
         scene.panel = false;
         $('leaveRoom').disabled = false;
         scene.host.send({ type: 'visibility', visible: !document.hidden });
@@ -382,6 +425,7 @@ function openGame(portal, scene) {
             const saving = state === 'closing' || state === 'delayed';
             panel.hidden = ready;
             frame.inert = !ready;
+            if (ready) frame.focus({ preventScroll: true });
             $('panelClose').disabled = !ready;
             $('waitMore').hidden = !stalled;
             $('game-retry').hidden = state !== 'failed' || launch.closing;
@@ -397,7 +441,8 @@ function openGame(portal, scene) {
                 unresponsive: '게임이 응답하지 않아요. 잠시 기다리거나 실내로 돌아갈 수 있어요.',
                 failed: detail || portal.name + ' 연결에 실패했어요.',
             };
-            $('game-status').textContent = status[state] ?? '';
+            const message = status[state] ?? '';
+            if ($('game-status').textContent !== message) $('game-status').textContent = message;
             if (saving) launch.closing = true;
         },
         onReturn: () => restoreVillage(launch),

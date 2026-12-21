@@ -26,6 +26,37 @@ async function readPlaza(signal) {
             tilesets[0].firstgid === 1,
         url,
     );
+    const objects = (name) =>
+        layers.find((l) => l.type === 'objectgroup' && l.name === name)?.objects ?? [];
+    const events = objects('Events');
+    for (const e of events) {
+        check(
+            !e.rotation &&
+                !e.ellipse &&
+                !e.polygon &&
+                !e.polyline &&
+                e.x >= 0 &&
+                e.y >= 0 &&
+                e.width > 0 &&
+                e.height > 0 &&
+                e.x + e.width <= width * source &&
+                e.y + e.height <= height * source,
+            e.name,
+        );
+    }
+    const blocks = events
+        .filter((e) => (e.type || e.name) === 'Block')
+        .map((e) => ({
+            x: e.x * scale,
+            y: e.y * scale,
+            width: e.width * scale,
+            height: e.height * scale,
+        }));
+    return { map, blocks, sites: objects('Games') };
+}
+
+async function paintPlaza({ width, height, layers, tilesets }, signal) {
+    const url = plazaUrl;
     const tsj = new URL(tilesets[0].source, url);
     const set = await (await asset(tsj, signal)).json();
     check(
@@ -86,33 +117,7 @@ async function readPlaza(signal) {
     } finally {
         bitmap.close();
     }
-    const objects = (name) =>
-        layers.find((l) => l.type === 'objectgroup' && l.name === name)?.objects ?? [];
-    const events = objects('Events');
-    for (const e of events) {
-        check(
-            !e.rotation &&
-                !e.ellipse &&
-                !e.polygon &&
-                !e.polyline &&
-                e.x >= 0 &&
-                e.y >= 0 &&
-                e.width > 0 &&
-                e.height > 0 &&
-                e.x + e.width <= width * source &&
-                e.y + e.height <= height * source,
-            e.name,
-        );
-    }
-    const blocks = events
-        .filter((e) => (e.type || e.name) === 'Block')
-        .map((e) => ({
-            x: e.x * scale,
-            y: e.y * scale,
-            width: e.width * scale,
-            height: e.height * scale,
-        }));
-    return { ground: ground.canvas, layers, blocks, sites: objects('Games') };
+    return ground.canvas;
 }
 
 // Texture UVs use source pixels. Mesh points and collision bounds are already
@@ -224,7 +229,8 @@ async function siteData(site) {
 }
 
 export async function loadVillage() {
-    const { ground, layers, blocks, sites } = await readPlaza(AbortSignal.timeout(assetTimeoutMs));
+    const signal = AbortSignal.timeout(assetTimeoutMs);
+    const { map, blocks, sites } = await readPlaza(signal);
     const portals = [],
         buildings = [];
     check(new Set(sites.map((site) => site.name)).size === sites.length, 'Duplicate site ID');
@@ -237,18 +243,23 @@ export async function loadVillage() {
                 Number.isFinite(site.y) &&
                 site.x >= 0 &&
                 site.y >= 0 &&
-                site.x * scale < ground.width &&
-                site.y * scale < ground.height,
+                site.x * scale < W &&
+                site.y * scale < H,
             site.name,
         );
     }
+    // Placement and tile artwork only depend on the map, not on each other.
+    const [ground, entries] = await Promise.all([
+        paintPlaza(map, signal),
+        Promise.all(sites.map(siteData)),
+    ]);
     // Preserve Tiled order independently of network timing.
-    for (const { building, portal, block } of await Promise.all(sites.map(siteData))) {
+    for (const { building, portal, block } of entries) {
         portals.push(portal);
         if (building) {
             buildings.push(building);
             blocks.push(block);
         }
     }
-    return { ground, layers, blocks, portals, buildings };
+    return { ground, layers: map.layers, blocks, portals, buildings };
 }

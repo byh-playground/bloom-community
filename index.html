@@ -4,10 +4,20 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
         <title>BLOOM Community</title>
+        <link rel="preload" as="fetch" href="./village/plaza.tmj" crossorigin />
+        <link rel="modulepreload" href="./src/main.js" />
+        <link rel="modulepreload" href="./vendor/rendering.js" />
+        <link rel="modulepreload" href="./src/presentation/renderer.js" />
+        <link rel="modulepreload" href="./src/integration/tiled.js" />
         <link rel="stylesheet" href="./style.css" />
     </head>
     <body>
         <main>
+            <div id="journey" role="status" aria-live="polite">
+                <span class="beacon" aria-hidden="true"></span>
+                <strong id="journeyTitle">별빛 광장</strong>
+                <span id="journeyStatus">마을을 불러오는 중…</span>
+            </div>
             <canvas
                 tabindex="-1"
                 id="world"
@@ -43,6 +53,7 @@
                     ><button id="panelClose" aria-label="닫기">✕</button>
                 </div>
                 <div id="game-connection">
+                    <span class="beacon" aria-hidden="true"></span>
                     <p id="game-status" role="status"></p>
                     <button id="game-retry" type="button" hidden>다시 시도</button>
                     <button hidden id="waitMore" type="button">계속 기다리기</button>
@@ -50,6 +61,18 @@
                 </div>
             </section>
         </main>
-        <script type="module" src="./src/main.js"></script>
+        <script type="module">
+            try {
+                await import('./src/main.js');
+            } catch (error) {
+                console.error(error);
+                document.getElementById('journeyStatus').textContent =
+                    '마을 파일을 불러오지 못했어요.';
+                const retry = document.getElementById('retry');
+                retry.hidden = false;
+                retry.onclick = () => location.reload();
+                document.getElementById('journey').append(retry);
+            }
+        </script>
     </body>
 </html>

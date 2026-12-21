@@ -3,7 +3,7 @@ import { createWorldPass } from './world-pass.js';
 import { pick } from './picking.js';
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
 import { directions, residentScale, village } from '../config.js';
-import { bakeVillage, cursorSize, residentLabelSize } from './art.js';
+import { villageAtlas, bakeVillage, cursorSize, residentLabelSize } from './art.js';
 import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
 import { createMascotPass } from './mascot-pass.js';
 import { createLocomotion } from './locomotion.js';
@@ -47,7 +47,10 @@ function drawTouchRing(c, touchRing, nowMs, color, calm) {
 export function createRenderer(canvas, residents, map) {
     // Use a single depth sample per pixel. Resolving MSAA at the thin roof
     // edges produced different coverage even at identical camera poses.
-    const device = new WebGLDevice(canvas, { antialias: false });
+    const device = new WebGLDevice(canvas, {
+        antialias: false,
+        textureAtlas: villageAtlas(map.portals, residents),
+    });
     let c, art, mascots, world, lens;
     try {
         c = new VectorContext(device);

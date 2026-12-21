@@ -241,7 +241,7 @@ html[data-panel='left'] #game[data-surface='panel'] {
 html[data-panel] :is(#stick, #leaveRoom, #hint) {
     display: none;
 }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait) {
     html[data-panel] #world {
         transform: translateY(-25dvh);
     }
@@ -257,7 +257,7 @@ html[data-panel] :is(#stick, #leaveRoom, #hint) {
         padding: 11px;
     }
     #hint:not(:has(kbd)) {
-        max-width: 50%;
+        max-width: 90%;
         bottom: auto;
         top: 75px;
         width: max-content;
@@ -283,4 +283,188 @@ html[data-room] #entryHint {
 }
 html[data-room] #world:focus {
     outline: none;
+}
+
+/* Compact landscape devices use a side sheet and keep the central pad visible. */
+@media (orientation: landscape) and (max-height: 500px) {
+    #game[data-surface='panel']:not([hidden]) {
+        inset: 5px 5px 5px auto;
+        width: min(54vw, 460px);
+        height: auto;
+        transform: none;
+    }
+    html[data-panel='left'] #game[data-surface='panel'] {
+        left: 5px;
+    }
+    html[data-panel='right'] #world {
+        transform: translateX(-13vw);
+    }
+    html[data-panel='left'] #world {
+        transform: translateX(13vw);
+    }
+    html[data-room] #hint {
+        top: 8px;
+        font-size: 11px;
+        max-width: 46%;
+        padding: 6px 10px;
+    }
+    html[data-room] #entryHint {
+        top: 8px;
+    }
+    html[data-room]:has(#entryHint:not([hidden])) #hint {
+        display: none;
+    }
+    #panelHead {
+        padding: 2px 5px 2px 12px;
+    }
+    #panelClose {
+        min-height: 40px;
+    }
+    #leaveRoom {
+        right: 10px;
+        bottom: 10px;
+        padding: 9px 12px;
+    }
+    .brand small {
+        display: none;
+    }
+    .brand b {
+        font-size: 17px;
+    }
+    header {
+        top: 10px;
+    }
+    html[data-panel] header {
+        visibility: hidden;
+    }
+}
+#game-connection {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 24px 14px;
+    background: radial-gradient(ellipse at 50% 35%, #323955, #171829);
+}
+#game[data-surface='panel'] #game-connection {
+    top: 50px;
+}
+#game-connection button {
+    margin: 4px;
+}
+#game-connection p {
+    max-width: 26em;
+    margin: 16px auto;
+    line-height: 1.6;
+    word-break: keep-all;
+}
+#game[data-bridge='ready'] iframe {
+    animation: reveal 0.16s ease-out both;
+}
+#game:is([data-bridge='failed'], [data-bridge='unresponsive'], [data-bridge='delayed']) .beacon {
+    display: none;
+}
+#journey:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    background: radial-gradient(ellipse at 50% 36%, #344066, #221f39 56%, #101a27);
+}
+#journey strong {
+    font-size: 24px;
+    letter-spacing: 0.04em;
+    color: #ffebbe;
+}
+#journeyStatus {
+    font-size: 14px;
+    color: #c2d5e9;
+}
+#journey #retry {
+    position: static;
+}
+#journey[hidden] ~ #world {
+    animation: reveal 0.15s ease-out;
+}
+.beacon {
+    display: block;
+    width: 42px;
+    height: 48px;
+    margin: 0 auto 10px;
+    background: linear-gradient(120deg, #fffced 38%, #ffd580 39% 59%, #ed986d 60%);
+    clip-path: polygon(
+        40% 0,
+        60% 0,
+        60% 21%,
+        75% 21%,
+        75% 37%,
+        100% 37%,
+        100% 60%,
+        75% 60%,
+        75% 76%,
+        60% 76%,
+        60% 100%,
+        40% 100%,
+        40% 76%,
+        25% 76%,
+        25% 60%,
+        0 60%,
+        0 37%,
+        25% 37%,
+        25% 21%,
+        40% 21%
+    );
+    animation: light 1s ease-in-out infinite alternate;
+}
+@keyframes light {
+    from {
+        opacity: 0.57;
+        transform: translateY(3px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-4px);
+    }
+}
+@keyframes reveal {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .beacon,
+    #journey[hidden] ~ #world,
+    #game[data-bridge='ready'] iframe {
+        animation: none;
+    }
+}
+
+/* Short scene changes should not flash a second full title card. */
+#journey[data-returning]:not([hidden]) {
+    background: #201d32;
+    gap: 6px;
+}
+#journey[data-returning] > * {
+    animation: reveal 0.15s 0.16s backwards;
+}
+#journey[data-returning] .beacon {
+    width: 26px;
+    height: 30px;
+}
+#journey[data-returning] strong {
+    font-size: 17px;
+}
+#game[data-surface='panel']:is([data-bridge='connecting'], [data-bridge='starting']) .beacon {
+    animation: reveal 0.15s 0.2s backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+    #journey[data-returning] > *,
+    #game[data-surface='panel']:is([data-bridge='connecting'], [data-bridge='starting']) .beacon {
+        animation: none;
+    }
 }
