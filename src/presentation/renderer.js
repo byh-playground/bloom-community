@@ -45,12 +45,82 @@ function drawTouchRing(c, touchRing, nowMs, color, calm) {
     return true;
 }
 
+function drawHands(c, { right, project }, localEntry, mateEntry, side, age, calm) {
+    const local = localEntry.pose;
+    const mate = mateEntry.pose;
+
+    const from = handSocket(localEntry.swing, side);
+    const to = handSocket(mateEntry.swing, -side);
+    const { x: ax, y: ay } = project(
+        local.x + right.x * from.x * residentScale,
+        local.y + right.y * from.x * residentScale,
+        -from.y * residentScale,
+    );
+    const { x: bx, y: by } = project(
+        mate.x + right.x * to.x * residentScale,
+        mate.y + right.y * to.x * residentScale,
+        -to.y * residentScale,
+    );
+    connector(
+        c,
+        ax,
+        ay,
+        bx,
+        by,
+        '#efcc91',
+        Math.hypot(local.x - mate.x, local.y - mate.y) > 56 * residentScale,
+    );
+
+    if (!calm && age < 430) {
+        c.globalAlpha = Math.max(0, 1 - age / 430) * 0.78;
+        c.strokeStyle = '#fce5ae';
+        c.lineWidth = 2;
+        c.setLineDash([]);
+        c.beginPath();
+        c.ellipse((ax + bx) / 2, (ay + by) / 2, 24 + age * 0.05, 9 + age * 0.024);
+        c.stroke();
+        c.globalAlpha = 1;
+    }
+}
+
+function drawBadge(c, x, y, local, ready) {
+    c.fillStyle = local ? '#ffdf81' : '#1e2e39ea';
+    c.beginPath();
+    c.ellipse(x, y, local ? 10 : 8, local ? 10 : 8);
+    c.fill();
+    c.fillStyle = ready ? '#71ffc6' : '#322841';
+    c.beginPath();
+    c.ellipse(x, y, 7, 7);
+    c.fill();
+    c.setLineDash([]);
+    c.lineWidth = 2;
+    c.strokeStyle = ready ? '#103932' : '#ffdf81';
+    c.beginPath();
+    c.moveTo(x - 4, y);
+    if (ready) {
+        c.lineTo(x - 1, y + 3);
+        c.lineTo(x + 4, y - 3);
+    } else c.lineTo(x + 4, y);
+    c.stroke();
+}
+
+function padLabel(camera, pad) {
+    if (pad.surface !== 'ready') {
+        const at = camera.project(pad.x, pad.y + pad.radius + 3, 0);
+        return { x: at.x, y: at.y + 8 };
+    }
+    // Keep the prompt clear of the player arriving on the central walkway.
+    const at = camera.project(pad.x, pad.y, 0);
+    return { x: Math.min(camera.width - 43, at.x + pad.radius * at.scale + 44), y: at.y };
+}
+
 export function createRenderer(canvas, residents, map) {
     // Use a single depth sample per pixel. Resolving MSAA at the thin roof
     // edges produced different coverage even at identical camera poses.
     // Labels only depend on seat index. Joining does not rebuild the world, programs or atlas.
     const base = residents.filter(({ seatIndex }) => seatIndex === undefined);
-    const labels = map.indoor ? residents : base.concat(seatLabels);
+    const readyPad = map.portals.find((p) => p.surface === 'ready');
+    const labels = base.concat(seatLabels);
     const device = new WebGLDevice(canvas, {
         antialias: false,
         textureAtlas: villageAtlas(map.portals, labels),
@@ -77,8 +147,7 @@ export function createRenderer(canvas, residents, map) {
         residents.forEach(({ id }, i) => byId.set(id, i));
         shapes = residents.map(({ avatar }) => sculptAvatar(avatar));
         visuals = residents.map(
-            ({ seatIndex }, i) =>
-                art.people[map.indoor || seatIndex === undefined ? i : base.length + seatIndex],
+            ({ seatIndex }, i) => art.people[seatIndex === undefined ? i : base.length + seatIndex],
         );
         gait = createLocomotion();
     }
@@ -89,7 +158,12 @@ export function createRenderer(canvas, residents, map) {
     const spin = (x, y, r) => ({ x: x * r.x + y * r.y, y: -x * r.y + y * r.x });
     const calm = globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function draw(frame, party, camera, { pointerType, touchRing, destination, nowMs }) {
+    function draw(
+        frame,
+        party,
+        camera,
+        { pointerType, touchRing, destination, nowMs, chains = [], readyIds, group = false },
+    ) {
         if (disposed) return null;
         const elapsedMs = frame.timeMs;
         if (
@@ -101,10 +175,21 @@ export function createRenderer(canvas, residents, map) {
         const occluded = world.ground(camera, frame.sample(residents[0].id, 0));
         const { dpr, right, project } = camera;
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const toggle = art.ready?.[Number(readyIds?.has(residents[0].id) === true)];
+        if (toggle) {
+            const centre = project(readyPad.x, readyPad.y);
+            const r = (centre.scale * readyPad.radius * toggle.pad.width) / 62;
+            const h = r * Math.sin(camera.pitch);
+            c.drawRegion(toggle.pad, centre.x - r, centre.y - h, 2 * r, 2 * h);
+        }
         characters.length = 0;
         frame.forEach((pose, id) => {
             const index = byId.get(id);
-            if (index === undefined || (map.indoor && index !== 0 && index !== party)) return;
+            if (index === undefined) return;
+            if (map.indoor && index !== 0) {
+                const visible = group ? residents[index].seatIndex !== undefined : index === party;
+                if (!visible) return;
+            }
             const facing = spin(pose.fx, pose.fy, right);
             const motion = gait.sample(
                 id,
@@ -150,47 +235,67 @@ export function createRenderer(canvas, residents, map) {
             c.fill();
         }
         const localEntry = characters.find(({ index }) => index === 0);
+        if (group && localEntry) {
+            const { x, y, scale } = localEntry.foot;
+            const r = (localEntry.shape.rx + 5) * residentScale * scale;
+            c.beginPath();
+            c.ellipse(x, y, r, r * 0.43);
+            c.lineWidth = 2.5;
+            c.setLineDash([]);
+            c.strokeStyle = '#ffdf81';
+            c.stroke();
+        }
         if (party !== lastParty) {
             if (party !== null) joinedAtMs = elapsedMs;
             lastParty = party;
         }
-        if (party !== null) {
-            const mateEntry = characters.find(({ index }) => index === party);
-            if (localEntry && mateEntry) {
-                const local = localEntry.pose;
-                const mate = mateEntry.pose;
-                const side = mateEntry.foot.x >= localEntry.foot.x ? 1 : -1;
-                const from = handSocket(localEntry.swing, side);
-                const to = handSocket(mateEntry.swing, -side);
-                const { x: ax, y: ay } = project(
-                    local.x + right.x * from.x * residentScale,
-                    local.y + right.y * from.x * residentScale,
-                    -from.y * residentScale,
-                );
-                const { x: bx, y: by } = project(
-                    mate.x + right.x * to.x * residentScale,
-                    mate.y + right.y * to.x * residentScale,
-                    -to.y * residentScale,
-                );
-                connector(
+
+        let handLinks = 0;
+        if (
+            !group &&
+            localEntry &&
+            party !== null &&
+            !chains.some((chain) => chain.includes(localEntry.gear.id))
+        ) {
+            const partner = characters.find((e) => e.index === party);
+            if (partner) {
+                drawHands(
                     c,
-                    ax,
-                    ay,
-                    bx,
-                    by,
-                    '#efcc91',
-                    Math.hypot(local.x - mate.x, local.y - mate.y) > 56 * residentScale,
+                    camera,
+                    localEntry,
+                    partner,
+                    partner.foot.x >= localEntry.foot.x ? 1 : -1,
+                    elapsedMs - joinedAtMs,
+                    calm,
                 );
-                const age = elapsedMs - joinedAtMs;
-                if (!calm && age < 430) {
-                    c.globalAlpha = Math.max(0, 1 - age / 430) * 0.78;
-                    c.strokeStyle = '#fce5ae';
-                    c.lineWidth = 2;
-                    c.setLineDash([]);
-                    c.beginPath();
-                    c.ellipse((ax + bx) / 2, (ay + by) / 2, 24 + age * 0.05, 9 + age * 0.024);
-                    c.stroke();
-                    c.globalAlpha = 1;
+                handLinks++;
+            }
+        }
+        if (!map.indoor && chains.length) {
+            const entries = new Map(characters.map((e) => [e.gear.id, e]));
+            for (const chain of chains) {
+                let priorSide;
+                for (let i = 1; i < chain.length; i++) {
+                    const a = entries.get(chain[i - 1]),
+                        b = entries.get(chain[i]);
+                    if (!a || !b) {
+                        priorSide = undefined;
+                        continue;
+                    }
+                    // Each interior link uses the hand opposite the previous attachment.
+                    const side = priorSide ?? (b.foot.x >= a.foot.x ? 1 : -1);
+                    priorSide = side;
+                    const local = a === localEntry || b === localEntry;
+                    drawHands(
+                        c,
+                        camera,
+                        a,
+                        b,
+                        side,
+                        local ? elapsedMs - joinedAtMs : Infinity,
+                        calm,
+                    );
+                    handLinks++;
                 }
             }
         }
@@ -212,8 +317,12 @@ export function createRenderer(canvas, residents, map) {
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         map.portals.forEach((portal, i) => {
             if (map.indoor) {
-                const anchor = project(portal.x, portal.y + portal.radius + 3, 0);
-                c.drawRegion(art.signs[i], Math.round(anchor.x - 72), Math.round(anchor.y - 2));
+                const anchor = padLabel(camera, portal);
+                c.drawRegion(
+                    portal === readyPad ? toggle.sign : art.signs[i],
+                    Math.round(anchor.x - 72),
+                    Math.round(anchor.y - (portal === readyPad ? 13 : 10)),
+                );
                 return;
             }
             const point = project(portal.x, portal.y, portal.signHeight ?? 55);
@@ -228,13 +337,39 @@ export function createRenderer(canvas, residents, map) {
             if (point.depth > 60 && point.x > 32 && point.x < camera.width - 32)
                 c.drawRegion(art.signs[i], Math.round(point.x - 72), Math.round(point.y - 18));
         });
+        const readyAnchor = readyPad ? padLabel(camera, readyPad) : null;
         const visibleResidents = characters.length;
+        let readyChecks = 0;
+        if (group && localEntry) {
+            characters.splice(characters.indexOf(localEntry), 1);
+            characters.push(localEntry);
+        }
         for (const { pose, index, swing, foot, input } of characters) {
             if (foot.depth < 60 || (index !== 0 && world.hidden(camera, pose))) continue;
             const { x, y, cx, cy } = pose,
                 visual = visuals[index];
             const head = project(x, y, (-swing.headY + 21) * residentScale);
-            sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
+            // A visitor standing beside the pad can cover its action with a name or check.
+            if (
+                readyAnchor &&
+                Math.abs(head.x - readyAnchor.x) < 76 &&
+                Math.abs(head.y - 10 - readyAnchor.y) < 24
+            ) {
+                head.y = readyAnchor.y - 15;
+            }
+            const ready = group && readyIds?.has(residents[index].id);
+            if (!group || index === 0 || visibleResidents <= 8)
+                sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
+            if (group && (ready || index === 0)) {
+                if (ready) readyChecks++;
+                drawBadge(
+                    c,
+                    head.x + (index === 0 ? 19 : visibleResidents <= 8 ? 23 : 0),
+                    head.y - 10,
+                    index === 0,
+                    ready,
+                );
+            }
             if (!map.indoor && (index !== 0 || !occluded))
                 directions.forEach(({ x: dx, y: dy }, j) => {
                     const held = dx * input.x + dy * input.y > 0.25;
@@ -269,6 +404,9 @@ export function createRenderer(canvas, residents, map) {
             drawCalls: stats.drawCalls,
             vertices: stats.vertices,
             mascotInstances: visibleResidents,
+            readyChecks,
+            handLinks,
+            readyLabel: toggle?.name,
             textureUploads: stats.textureUploads,
             avatarPose: localEntry && {
                 facing: localEntry.motion.facing,
@@ -292,10 +430,10 @@ export function createRenderer(canvas, residents, map) {
                     : null;
             if (!map.indoor) return pick(camera, map.buildings, characters, x, y) ?? ground;
             const pad = map.portals.find((p) => {
-                const label = camera.project(p.x, p.y + p.radius + 3, 0);
+                const label = padLabel(camera, p);
                 return (
                     Math.hypot(p.x - point.x, p.y - point.y) <= p.radius + 3 ||
-                    (Math.abs(label.x - x) < 45 && Math.abs(label.y + 8 - y) < 14)
+                    (Math.abs(label.x - x) < 45 && Math.abs(label.y - y) < 14)
                 );
             });
             return pad ? { portalId: pad.id } : ground;

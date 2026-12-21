@@ -6,7 +6,7 @@ function fill(c, x, y, w, h, color) {
     c.fillRect(x, y, w, h);
 }
 
-function sigil(c, { x, y, icon, color, radius }, icons) {
+function sigil(c, { x, y, icon, color, radius }, icons, mark) {
     c.save();
     c.translate(Math.round(x), Math.round(y));
     c.scale(radius / 31, radius / 31);
@@ -27,7 +27,24 @@ function sigil(c, { x, y, icon, color, radius }, icons) {
         fill(c, -1, -27, 2, 3, cream);
         c.rotate(Math.PI / 4);
     }
-    if (icon) c.drawImage(icons, ...icon, -12, -12, 24, 24);
+    if (mark) {
+        c.strokeStyle = color;
+        c.lineWidth = 5;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        if (mark === 'cancel') {
+            c.moveTo(-8, -8);
+            c.lineTo(8, 8);
+            c.moveTo(-8, 8);
+            c.lineTo(8, -8);
+        } else {
+            c.moveTo(-11, 0);
+            c.lineTo(-3, 8);
+            c.lineTo(12, -9);
+        }
+        c.stroke();
+    } else if (icon) c.drawImage(icons, ...icon, -12, -12, 24, 24);
     else {
         c.fillStyle = color;
         c.rotate(Math.PI / 4);
@@ -36,9 +53,32 @@ function sigil(c, { x, y, icon, color, radius }, icons) {
     c.restore();
 }
 
-// Room artwork and pad coordinates belong to the provider. Bake only once
-// so returning from a game cannot accumulate another layer of light.
+export const readyStyles = [
+    { name: '준비하기', color: '#72ffc0', mark: 'ready' },
+    { name: '준비 취소', color: '#ff9877', mark: 'cancel' },
+];
+
+export const readySize = { width: 104, height: 104 };
+export function paintToggle(c, style) {
+    sigil(
+        c,
+        { x: readySize.width / 2, y: readySize.height / 2, radius: 31, color: style.color },
+        null,
+        style.mark,
+    );
+}
+
+// A map may switch between group and individual floors while the hall is open.
+const unpainted = new WeakMap();
 export function paintPads(map) {
-    const c = map.ground.getContext('2d');
-    for (const pad of map.portals) sigil(c, pad, map.icons);
+    const base = unpainted.get(map.ground) ?? map.ground;
+    const ground = document.createElement('canvas');
+    ground.width = base.width;
+    ground.height = base.height;
+    const c = ground.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.drawImage(base, 0, 0);
+    for (const pad of map.portals) if (pad.surface !== 'ready') sigil(c, pad, map.icons);
+    unpainted.set(ground, base);
+    map.ground = ground;
 }

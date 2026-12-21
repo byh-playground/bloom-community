@@ -264,7 +264,7 @@ export class VillagePlayer {
                         this.#map.blocks,
                     );
                     if (!this.#path.length) continue;
-                    if (entry) this.#lockedDoor = undefined;
+                    if (entry && !entry.toggle) this.#lockedDoor = undefined;
                 }
                 if (action.pointerType === 'touch')
                     events.push({ type: 'touch-interaction', x, y });
@@ -319,7 +319,23 @@ export class VillagePlayer {
             if (length <= distance) this.#path.shift();
         }
         const following = leader && !waypoint && !this.controlling && this.#visible;
-        if (following) input = { ...this.#input, ...follow(player, leader) };
+        if (following) {
+            const [next] = walkPath(
+                player,
+                leader,
+                this.#map.bounds ?? village.bounds,
+                this.#map.blocks,
+            );
+            if (next) {
+                const dx = next.x - player.x,
+                    dy = next.y - player.y;
+                const gap = next === leader ? village.followGapPx : 0;
+                const length = lengthOf(dx, dy);
+                const scale =
+                    length > gap ? Math.min(distance, length - gap) / (distance * length) : 0;
+                input = { ...this.#input, dx: dx * scale, dy: dy * scale };
+            }
+        }
         const marker = this.#path.at(-1) ?? null;
         if (marker !== this.#marker) {
             this.#marker = marker;
@@ -327,7 +343,7 @@ export class VillagePlayer {
         }
         const oldX = player.x,
             oldY = player.y;
-        stepActor(this.#map, player, input, distance, !!waypoint);
+        stepActor(this.#map, player, input, distance, !!waypoint || !!following);
         // Following a partner is not consent to open a game on this device.
         if (following && (oldX !== player.x || oldY !== player.y))
             this.#lockedDoor = this.#doorAtPlayer();

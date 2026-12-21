@@ -1,5 +1,7 @@
-import { createPartyTravel } from './travel.js';
-import { createChannelSeats, createMeshIdentity } from '../vendor/game-server.js';
+import { createHallEntry } from './travel.js';
+import { createRoomMesh } from './mesh.js';
+import { createHall } from './hall.js';
+import { createChannelSeats, createPartyChains } from '../vendor/game-server.js';
 
 import { CHANNEL_CAPACITY as capacity, CHANNEL_PROTOCOL } from '../src/channel.js';
 const reconnectMs = 30_000;
@@ -28,7 +30,10 @@ function spawnPoint(spawn) {
     return { x, y, party, selected };
 }
 
-function publicSeat({ controlSeat, index, connection, avatar, partner, invitedBy, away, spawn }) {
+function publicSeat(
+    { controlSeat, index, connection, avatar, invitedBy, away, spawn },
+    chain = [controlSeat],
+) {
     return {
         controlSeat,
         playerId: controlSeat,
@@ -36,7 +41,7 @@ function publicSeat({ controlSeat, index, connection, avatar, partner, invitedBy
         activeAt: 0,
         connection,
         avatar,
-        partner,
+        chain,
         invitedBy,
         away,
         spawn,
@@ -45,68 +50,45 @@ function publicSeat({ controlSeat, index, connection, avatar, partner, invitedBy
 
 // All membership transitions are synchronous. The coordinator never runs the village simulation.
 class VillageChannel {
-    roomId = globalThis.crypto.randomUUID();
+    #mesh = createRoomMesh(send);
     members = new Map();
     #seats;
-    #travel = createPartyTravel(send);
-    #host = null;
-    #epoch = 0;
+    #chains = createPartyChains({ capacity });
+    #entry = createHallEntry(send, (trip) => this.#admitHall(trip));
     #connection = 0;
-    #identity;
     #retire;
     #now = 0;
 
     constructor(retire) {
         this.#retire = retire;
         this.#seats = createChannelSeats({ capacity, reconnectMs, now: () => this.#now });
-        this.#identity = createMeshIdentity({
-            roomId: this.roomId,
-            authority: () =>
-                this.#host && {
-                    socket: this.#host.socket,
-                    roomId: this.roomId,
-                    epoch: this.#epoch,
-                },
-            authSeat: (socket) =>
-                socket && this.#list().find((member) => member.socket === socket)?.controlSeat,
-            socketForSeat: (seat) => this.members.get(seat)?.socket,
-            send,
-        });
     }
 
-    #list() {
-        return Array.from(this.members.values());
+    #broadcast() {
+        const entries = [...this.members.values()]
+            .filter((m) => m.socket)
+            .sort((a, b) => a.index - b.index)
+            .map((m) => ({
+                socket: m.socket,
+                seat: publicSeat(m, this.#chains.members(m.controlSeat)),
+            }));
+        const roster = { type: 'roster', ...this.#mesh.update(entries) };
+        for (const { socket, seat } of entries) send(socket, { ...roster, you: seat.controlSeat });
     }
 
-    #broadcast(changed) {
-        const seats = this.#list()
-            .filter((member) => member.socket)
-            .sort((a, b) => a.index - b.index);
-        const host = present(this.#host) ? this.#host : (seats.find(present) ?? null);
-        const takeover = host !== this.#host;
-        if (takeover) {
-            this.#host = host;
-            if (host) this.#epoch++;
+    #admitHall(trip) {
+        const nextConnection = () => ++this.#connection;
+        const hall = createHall(trip, send, publicSeat, nextConnection);
+        this.#chains.dissolve(trip.seats[0].controlSeat);
+        for (const member of trip.seats) {
+            this.#clearInvites(member);
+            member.hall = hall;
+            member.away = true;
+            member.spawn = undefined;
+            member.connection = nextConnection();
         }
-        const roster = {
-            type: 'roster',
-            roomId: this.roomId,
-            epoch: this.#epoch,
-            host: host?.controlSeat ?? null,
-            seats: seats.map(publicSeat),
-        };
-        if (host) {
-            for (const member of seats) {
-                if (!present(member) || (!takeover && member !== changed)) continue;
-                const ok = this.#identity.bind(host.socket, {
-                    roomId: this.roomId,
-                    epoch: this.#epoch,
-                    binding: publicSeat(member),
-                });
-                if (!ok) throw new Error('Mesh seat and authenticated socket disagree');
-            }
-        }
-        for (const member of seats) send(member.socket, { ...roster, you: member.controlSeat });
+        this.#broadcast();
+        hall.broadcast();
     }
 
     #clearInvites(member) {
@@ -117,15 +99,14 @@ class VillageChannel {
     }
 
     #leaveParty(member) {
-        this.#travel.abort(member);
+        this.#entry.abort(member);
         this.#clearInvites(member);
-        const partner = this.members.get(member.partner);
-        if (partner) partner.partner = null;
-        member.partner = null;
+        this.#chains.leave(member.controlSeat);
     }
 
     #release(member) {
         this.#leaveParty(member);
+        member.hall?.leave(member);
         this.members.delete(member.controlSeat);
         this.#retire(member);
     }
@@ -151,7 +132,7 @@ class VillageChannel {
             controlSeat,
             index,
             avatar,
-            partner: null,
+            hall: null,
             invitedBy: null,
             ticket: reservation.ticket,
         };
@@ -167,19 +148,21 @@ class VillageChannel {
         member.generation = seat.connection;
         member.connection = ++this.#connection;
         member.away = away;
+        if (!away) member.hall?.leave(member, false);
         member.spawn = spawnPoint(spawn);
         send(socket, { type: 'welcome', ticket: member.ticket });
-        this.#broadcast(member);
+        this.#broadcast();
+        member.hall?.broadcast();
         return null;
     }
 
     disconnect(member, hold) {
         this.#now = Date.now();
-        this.#identity.unbind(member.socket, member.connection);
         this.#seats.disconnect(member.ticket, member.generation, { hold });
         this.#clearInvites(member);
         member.socket = null;
-        this.#travel.abort(member);
+        this.#entry.abort(member);
+        if (hold) member.hall?.disconnect(member);
         if (hold) {
             member.expiresAt = this.#now + reconnectMs;
             member.timer = globalThis.setTimeout(() => this.expire(), reconnectMs);
@@ -191,23 +174,19 @@ class VillageChannel {
     }
 
     receive(member, message) {
-        if (message.type === 'travel') {
-            this.#travel.start(member, this.members.get(member.partner), message);
-            return;
+        if (member.hall) return member.hall.receive(member, message);
+        const id = member.controlSeat;
+        if (message.type === 'hall-enter') {
+            const seats = this.#chains.members(id).map((key) => this.members.get(key));
+            return this.#entry.start(member, seats, message.game);
         }
-        if (message.type === 'travel-ready' || message.type === 'travel-cancel') {
-            this.#travel.respond(member, message);
-            return;
-        }
-        if (message.type === 'mesh-signal') {
-            if (present(member) && present(this.members.get(message.to)))
-                this.#identity.signal(member.socket, message);
-            return;
-        }
+        if (message.type === 'hall-accept' || message.type === 'hall-cancel')
+            return this.#entry.respond(member, message);
+        if (message.type === 'mesh-signal') return this.#mesh.signal(member.socket, message);
         if (message.type === 'away' && typeof message.away === 'boolean') {
             if (member.away === message.away) return;
             if (message.away) {
-                this.#identity.unbind(member.socket, member.connection);
+                if (this.#chains.members(id).length > 1) return;
                 this.#clearInvites(member);
             } else {
                 member.connection = ++this.#connection;
@@ -219,25 +198,26 @@ class VillageChannel {
             if (
                 !present(member) ||
                 !present(target) ||
-                member === target ||
-                member.partner ||
-                target.partner
+                this.#entry.has(member) ||
+                this.#entry.has(target) ||
+                !this.#chains.canConnect(id, target.controlSeat)
             )
                 return;
             if (member.invitedBy === target.controlSeat) {
                 this.#clearInvites(member);
                 this.#clearInvites(target);
-                member.partner = target.controlSeat;
-                target.partner = member.controlSeat;
+                this.#chains.connect(target.controlSeat, id);
             } else {
                 if (target.invitedBy) return;
                 this.#clearInvites(member);
-                target.invitedBy = member.controlSeat;
+                target.invitedBy = id;
             }
+        } else if (message.type === 'cancel-invite') {
+            this.#clearInvites(member);
         } else if (message.type === 'leave-party') {
             this.#leaveParty(member);
         } else return;
-        this.#broadcast(member.away || message.type !== 'away' ? null : member);
+        this.#broadcast();
     }
 }
 

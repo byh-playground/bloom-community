@@ -105,7 +105,10 @@ export function createVillageSession({
             }
             case 'travel':
             case 'travel-cancel':
-            case 'travel-failed':
+            case 'hall-prepare':
+            case 'hall-cancel':
+            case 'hall-left':
+            case 'hall':
                 onTravel(packet);
                 break;
             case 'mesh-signal':

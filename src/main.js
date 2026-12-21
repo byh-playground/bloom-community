@@ -1,5 +1,7 @@
 import { paintPads } from './presentation/hall.js';
-import { hallMap } from './integration/actions.js';
+import { createGroupHall } from './network/group-hall.js';
+import { hallSpawn } from './simulation/hall.js';
+import { hallMap, roomLayout, roomProfile } from './integration/actions.js';
 import { createSimulationHost } from '../vendor/simulation-host.js';
 import { FramePacer } from '../vendor/simloop.js';
 import { loadVillage } from './integration/tiled.js';
@@ -33,7 +35,7 @@ const shutdownTimeoutMs = 4500;
 // Only the active lifecycle object holds a host and renderer. A checkpoint is
 // opaque transit data between Worker instances, not a second world or save.
 let current = { phase: 'idle' };
-let residentAppearance, session;
+let residentAppearance, session, hall;
 function selfSeat() {
     const roster = session?.roster;
     return roster?.seats.find((s) => s.controlSeat === roster.you);
@@ -42,18 +44,22 @@ function label(id) {
     return seatLabels[Number(id.slice(1))].name;
 }
 function openSession() {
-    return createVillageSession({
+    const connection = createVillageSession({
         avatar: AVATAR_CATALOG.indexOf(residentAppearance[0].avatar),
         onRoster(packet) {
+            current.chains = drawChains(packet);
             current.link?.update(packet);
             if (current.phase === 'village') reflectParty(current.member);
         },
         onSignal(packet) {
-            current.link?.signal(packet);
+            if (!hall.signal(packet)) current.link?.signal(packet);
         },
-        onTravel: receiveTravel,
+        onTravel: (packet) => hall.receive(packet),
         onDisconnect() {
             cancelTravel();
+            hall.disconnected();
+            current.hallLink?.close();
+            current.hallLink = null;
             current.link?.disconnect();
             if (current.phase === 'village') $('party').textContent = '마을에 다시 연결하는 중…';
         },
@@ -63,6 +69,20 @@ function openSession() {
             else if (current.room) $('party').textContent = '마을 연결 끊김';
         },
     });
+    hall = createGroupHall({
+        getScene: () => current,
+        session: connection,
+        base: residentAppearance,
+        prepare: prepareInterior,
+        enter: (portal, map) => void enterPortal(current, portal, null, map),
+        refresh: refreshHall,
+        launch: receiveTravel,
+        abort: (key) => {
+            if (trip?.key === key) cancelTravel();
+        },
+        notice: reportTravelFailure,
+    });
+    return connection;
 }
 function setCurrent(next) {
     current = next;
@@ -82,12 +102,13 @@ function reflectParty(member) {
     const count = roster?.seats.filter((s) => !s.away).length ?? 0;
     const invite = me?.invitedBy;
     const inviting = roster?.seats.find((s) => s.invitedBy === roster.you);
-    const state = me?.partner
-        ? '파티 2명 · ' + label(me.partner)
-        : invite
-          ? label(invite) + '의 손잡기 요청'
-          : inviting
-            ? label(inviting.controlSeat) + '에게 손을 내밀었어요'
+    const linked = me?.chain?.length > 1;
+    const state = invite
+        ? label(invite) + '의 손잡기 요청'
+        : inviting
+          ? label(inviting.controlSeat) + '에게 손을 내밀었어요'
+          : linked
+            ? '손잡기 · ' + me.chain.length + '명'
             : member !== null
               ? '파티 2명 · AI 동료'
               : current.room
@@ -95,23 +116,59 @@ function reflectParty(member) {
                 : count > 1
                   ? '접속 ' + count + '명'
                   : '혼자 · AI 주민 ' + (residents.length - 1) + '명';
-    if (current.room) {
-        $('action').hidden = !me?.partner;
-        $('action').disabled = !me?.partner || current.phase !== 'village';
-    }
     $('decline').hidden = !invite || !!current.room || current.phase !== 'village';
-    $('party').textContent = current.travelNotice ?? state;
-    $('action').textContent = me?.partner
-        ? '손 놓기'
-        : invite
-          ? '수락'
-          : inviting
-            ? '취소'
-            : member === null
-              ? '손잡기'
-              : '손 놓기';
+    $('party').textContent =
+        current.travelNotice ?? (current.room && hall?.group ? hallStatus() : state);
+    $('action').textContent = invite
+        ? '수락'
+        : inviting
+          ? '취소'
+          : linked || member !== null
+            ? '손 놓기'
+            : '손잡기';
+}
+function hallStatus() {
+    const h = hall.state;
+    const status = '준비 ' + h.ready.length + ' / ' + h.members.length;
+    if (h.playing.length) return '게임 중 ' + h.playing.length + '명 · 복귀 대기';
+    if (hall.seconds !== null) return status + ' · ' + hall.seconds + '초 후 시작';
+    return status + (h.ready.includes(h.you) ? ' · 준비 완료' : '');
+}
+function drawChains(roster) {
+    if (!roster) return [];
+    return roster.seats
+        .filter((s) => s.chain?.length > 1 && s.chain[0] === s.controlSeat)
+        .map((s) => s.chain.map((id) => (id === roster.you ? 'player' : id)));
+}
+function refreshHall(scene) {
+    if (!scene.room || scene.phase !== 'village' || !hall.state) return;
+    const profile = roomProfile(scene.room.portal, hall.state.members.length);
+    if (!scene.panel && scene.room.map.profile !== profile) {
+        void changeLayout(scene);
+        return;
+    }
+    hall.sync(scene);
+    reflectParty(scene.member);
+}
+async function changeLayout(scene) {
+    setCurrent(Object.assign(scene, { phase: 'leaving' }));
+    teardownVillage(scene);
+    try {
+        const snapshot = await stopAndExport(scene);
+        await scene.host.close();
+        if (current !== scene) return;
+        if (!roomProfile(scene.room.portal, hall.state.members.length)) {
+            exitHall(scene.room);
+            return;
+        }
+        await startVillage(snapshot, scene.room);
+    } catch (error) {
+        await fail(scene, error);
+    }
 }
 function teardownVillage(scene) {
+    scene.hallLink?.close();
+    scene.hallLink = null;
     clearTimeout(scene.noticeTimer);
     hideEntry();
     cancelAnimationFrame(scene.frame);
@@ -193,6 +250,10 @@ document.addEventListener('visibilitychange', () => {
 });
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
+    if (event.type === 'hall-local') {
+        scene.hallLink?.local(event.pose);
+        return;
+    }
     if (event.type === 'appearance') {
         const others = event.seats
             .filter((s) => s.controlSeat !== session.roster?.you)
@@ -236,6 +297,10 @@ function draw(scene, nowMs) {
             pointerType: 'touch',
             selections: [],
         };
+        if (scene.room && hall?.group && scene.seconds !== hall.seconds) {
+            scene.seconds = hall.seconds;
+            reflectParty(scene.member);
+        }
         const previous = scene.lastInput;
         if (
             !previous ||
@@ -248,6 +313,7 @@ function draw(scene, nowMs) {
             scene.lastInput = command;
         }
         for (const selection of selections) {
+            if (scene.room && selection.residentIndex !== undefined) continue;
             if (!scene.room && selection.residentIndex >= residents.length) {
                 const target = scene.people[selection.residentIndex];
                 if (target) session.send({ type: 'invite', to: target.id });
@@ -261,6 +327,9 @@ function draw(scene, nowMs) {
             scene.camera.follow(player, nowMs);
             const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport, {
                 pointerType,
+                chains: scene.room ? undefined : scene.chains,
+                group: !!scene.room && hall?.group,
+                readyIds: scene.room ? hall?.readyIds : undefined,
                 touchRing: scene.touchRing,
                 destination: scene.destination,
                 nowMs,
@@ -277,6 +346,10 @@ function draw(scene, nowMs) {
                 document.documentElement.dataset.renderStats = JSON.stringify({
                     tick: scene.poses.tick,
                     mesh: scene.link?.debug(),
+                    hall:
+                        scene.room && hall?.state
+                            ? { ...hall.state, openCount: scene.hallLink?.openCount ?? 0 }
+                            : null,
                     destination: scene.destination ?? null,
                     room: scene.room?.portal.id ?? null,
                     pads: scene.room
@@ -337,7 +410,7 @@ async function startVillage(checkpoint, room = null) {
     $('journeyStatus').textContent = room ? '실내를 불러오는 중…' : '광장을 불러오는 중…';
     try {
         if (room) ensureFrame(room.portal).bridge.prepare();
-        if (room && !room.map) {
+        if (room && !room.interior) {
             const pending = room.pending;
             delete room.pending;
             const result = pending ? await pending : { map: await hallMap(room.portal) };
@@ -345,8 +418,14 @@ async function startVillage(checkpoint, room = null) {
             const interior = result.map;
             if (!interior.portals.some((p) => p.surface !== 'exit'))
                 throw Error('No usable game actions');
-            paintPads(interior);
-            room.map = interior;
+            room.interior = interior;
+        }
+        if (room) {
+            const count = hall?.state?.members.length ?? 1;
+            if (!room.map || room.map.profile !== roomProfile(room.portal, count)) {
+                room.map = roomLayout(room.portal, room.interior, count);
+                paintPads(room.map);
+            }
         }
         const map = room ? room.map : await loadVillage();
         if (room && !checkpoint) checkpoint = roomSpawn(room.outside, map);
@@ -362,13 +441,14 @@ async function startVillage(checkpoint, room = null) {
                     : 'transfer',
             init: {
                 plaza: !room,
+                spawn: map.spawn,
                 debug,
                 checkpoint,
                 bounds: map.bounds,
                 blocks: map.blocks,
                 entrances: map.portals
                     .filter((p) => p.previewUrl)
-                    .map(({ id, door }) => ({ id, door })),
+                    .map(({ id, door }) => ({ id, door, toggle: id === 'ready' })),
             },
             onEvent: (event) => onVillageEvent(scene, event),
             onError: (error) => {
@@ -411,6 +491,8 @@ async function startVillage(checkpoint, room = null) {
         if (checkpoint) canvas.focus({ preventScroll: true });
         document.documentElement.dataset.simulationMode = host.mode;
         if (room) {
+            if (hall?.state) refreshHall(scene);
+            if (current !== scene || scene.phase !== 'village') return;
             $('hint').textContent =
                 `장판을 누르거나 위에 ${village.entryDelayMs / 1000}초간 서세요`;
         } else $('hint').innerHTML = uiHint;
@@ -439,21 +521,22 @@ function stopAndExport(scene) {
 // The plaza checkpoint owns the return location. A room checkpoint owns
 // the pad lock and position while the game runs. Neither contains game saves.
 function roomSpawn(checkpoint, { spawn, bounds }) {
+    const position = hallSpawn(spawn, bounds, hall?.state?.members.indexOf(hall.state.you));
     const poses = checkpoint.poses.map((pose, index) => {
-        const x = Math.min(bounds.right, spawn[0] + (index ? village.followGapPx : 0)),
-            y = spawn[1];
+        const x = Math.min(bounds.right, position.x + (index ? village.followGapPx : 0)),
+            y = position.y;
         return { ...pose, x, y, cx: x + 24, cy: y - 42, fx: 0, fy: -1 };
     });
-    return { ...checkpoint, poses };
+    return { ...checkpoint, poses, party: hall?.state ? null : checkpoint.party };
 }
 
 // Community owns the relationship and travel request. The game chooses the
 // difficulty and reserves seats only after both documents have loaded.
 let trip;
-function reportTravelFailure() {
+function reportTravelFailure(message = '함께 입장하지 못했어요. 다시 시도해 주세요.') {
     if (current.phase !== 'village') return;
     const scene = current;
-    scene.travelNotice = '함께 입장하지 못했어요. 다시 시도해 주세요.';
+    scene.travelNotice = message;
     reflectParty(scene.member);
     clearTimeout(scene.noticeTimer);
     scene.noticeTimer = setTimeout(() => {
@@ -470,40 +553,59 @@ function cancelTravel() {
     else reportTravelFailure();
 }
 function receiveTravel(message) {
-    if (message.type === 'travel-failed') return reportTravelFailure();
-    if (message.type === 'travel-cancel') {
-        if (trip?.key === message.key) cancelTravel();
-        return;
-    }
     const scene = current;
-    const building = scene.room?.portal ?? scene.portals?.find((p) => p.id === message.game);
-    const pad = building?.actions?.find((p) => p.id === message.action && p.party);
-    if (trip?.key === message.key) return;
+    const pad = scene.room?.portal.actions.find((p) => p.id === message.action && p.party);
     if (
         trip ||
-        !selfSeat()?.partner ||
         scene.phase !== 'village' ||
         scene.panel ||
-        building?.id !== message.game ||
-        !pad
+        scene.room?.portal.id !== message.game ||
+        !pad ||
+        message.size !== hall.state?.members.length ||
+        scene.room.map.profile.startAction !== message.action
     ) {
-        session.send({ type: 'travel-cancel', key: message.key });
+        hall.send('travel-cancel', { key: message.key });
         return;
     }
-    trip = { key: message.key, slot: message.slot, building };
+    trip = {
+        key: message.key,
+        slot: message.slot,
+        size: message.size,
+        building: scene.room.portal,
+    };
     void enterPortal(scene, pad, trip);
 }
-async function enterPortal(scene, portal, travel = null) {
+function exitHall(room) {
+    if (hall?.state) {
+        hall.send('hall-leave');
+        hall.clear();
+    }
+    discardFrame();
+    return startVillage(room.outside);
+}
+async function enterPortal(scene, portal, travel = null, interior = null) {
     if (current !== scene || scene.phase !== 'village' || scene.panel) return;
-    if (!travel && portal.party) {
-        if (!session?.roster) return reportTravelFailure();
-        if (selfSeat()?.partner) {
+    if (!scene.room && !interior) {
+        const size = selfSeat()?.chain?.length;
+        if (!size || !roomProfile(portal, size)) {
             hideEntry();
-            if (!session.send({ type: 'travel', game: scene.room.portal.id, action: portal.id }))
-                reportTravelFailure();
+            reportTravelFailure('이 인원으로는 입장할 수 없어요.');
+            return;
+        }
+        if (size > 1) {
+            hideEntry();
+            if (!session.send({ type: 'hall-enter', game: portal.id })) reportTravelFailure();
             return;
         }
     }
+    if (portal.surface === 'ready') {
+        hideEntry();
+        if (hall.state?.playing.length) reportTravelFailure('모두 돌아오면 준비할 수 있어요.');
+        else if (!hall.send('hall-toggle')) reportTravelFailure();
+        return;
+    }
+    if (hall?.state && portal.surface === 'panel' && !hall.send('hall-panel'))
+        return reportTravelFailure();
     if (portal.surface === 'panel') {
         hideEntry();
         scene.input.dispose();
@@ -540,38 +642,39 @@ async function enterPortal(scene, portal, travel = null) {
             return startVillage(null, {
                 portal,
                 outside: scene.checkpoint,
-                pending: prepareInterior(scene, portal),
+                interior,
+                pending: interior ? undefined : prepareInterior(scene, portal),
             });
         }
         if (portal.surface === 'exit') {
-            discardFrame();
-            return startVillage(scene.room.outside);
+            return exitHall(scene.room);
         }
         openGame(portal, scene);
     } catch (error) {
         if (travel) {
-            session?.send({ type: 'travel-cancel', key: travel.key });
+            hall.send('travel-cancel', { key: travel.key });
             trip = null;
         }
         await fail(scene, error);
     }
 }
 $('leaveRoom').addEventListener('click', () => {
-    if (current.room && current.phase === 'failed') void startVillage(current.room.outside);
+    if (current.room && current.phase === 'failed') void exitHall(current.room);
     else if (current.room && current.phase === 'village')
         void enterPortal(current, { surface: 'exit' });
 });
 $('decline').addEventListener('click', () => {
-    if (selfSeat()?.invitedBy) session.send({ type: 'leave-party' });
+    if (selfSeat()?.invitedBy) session.send({ type: 'cancel-invite' });
     canvas.focus({ preventScroll: true });
 });
 $('action').addEventListener('click', () => {
     const scene = current;
-    if (scene.phase !== 'village' || scene.panel) return;
+    if (scene.phase !== 'village' || scene.room || scene.panel) return;
     const me = selfSeat();
-    if (me?.partner || session.roster?.seats.some((s) => s.invitedBy === me?.controlSeat))
-        session.send({ type: 'leave-party' });
-    else if (me?.invitedBy) session.send({ type: 'invite', to: me.invitedBy });
+    if (me?.invitedBy) session.send({ type: 'invite', to: me.invitedBy });
+    else if (session.roster?.seats.some((s) => s.invitedBy === me?.controlSeat))
+        session.send({ type: 'cancel-invite' });
+    else if (me?.chain.length > 1) session.send({ type: 'leave-party' });
     else scene.host.send({ type: 'party', attached: scene.member === null });
     canvas.focus({ preventScroll: true });
 });
@@ -623,9 +726,10 @@ function restoreVillage(launch, completed = false) {
     const { scene, portal } = launch;
     const aborted = Boolean(launch.trip && !launch.admitted);
     if (aborted && trip === launch.trip) {
-        session.send({ type: 'travel-cancel', key: trip.key });
+        hall.send('travel-cancel', { key: trip.key });
         trip = null;
     }
+    if (launch.trip && launch.admitted) hall.send('hall-return');
     activeLaunch = null;
     $('game-retry').onclick = null;
     warm.frame.inert = true;
@@ -643,6 +747,7 @@ function restoreVillage(launch, completed = false) {
         // notify ResizeObserver after a phone rotates while the panel is open.
         scene.camera.refreshViewport();
         scene.panel = false;
+        if (hall?.state) hall.send('hall-back');
         $('leaveRoom').disabled = false;
         scene.host.send({ type: 'visibility', visible: !document.hidden });
         attachInput(scene);
@@ -671,7 +776,7 @@ function openGame(portal, scene, travel = null) {
     $('panelTitle').textContent = frame.title;
     $('panelHead').hidden = !embedded;
     gamePanel.hidden = false;
-    const party = travel ? { key: travel.key, slot: travel.slot } : undefined;
+    const party = travel ? { key: travel.key, slot: travel.slot, size: travel.size } : undefined;
     if (travel && gamePanel.dataset.bridge === 'failed') return restoreVillage(launch);
     warm.bridge.activate(portal.id, portal.surface, party);
     $('game-retry').onclick = () => {
@@ -689,7 +794,7 @@ function presentLaunch(launch, state, detail) {
     if (launch.trip && !launch.admitted) {
         if (ready) {
             launch.admitted = true;
-            session.send({ type: 'travel-ready', key: launch.trip.key });
+            hall.send('travel-ready', { key: launch.trip.key });
             trip = null;
         } else if (state === 'failed') {
             queueMicrotask(() => restoreVillage(launch));

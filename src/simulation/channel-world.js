@@ -23,6 +23,27 @@ function act(player, action) {
     }
 }
 
+// Search in chain order, preferring the lower index on equal distances.
+// Follow the adjacent player, not the driver several links away.
+function nearestLink(seats, chain, id) {
+    const origin = chain.indexOf(id);
+    if (origin < 0) return;
+    let left = true,
+        right = true;
+    for (let offset = 1; left || right; offset++) {
+        if (left) {
+            const next = seats.get(chain[origin - offset]);
+            if (!next) left = false;
+            else if (next.player.controlling) return seats.get(chain[origin - 1]).player;
+        }
+        if (right) {
+            const next = seats.get(chain[origin + offset]);
+            if (!next) right = false;
+            else if (next.player.controlling) return seats.get(chain[origin + 1]).player;
+        }
+    }
+}
+
 export class ChannelWorld {
     #map;
     #seats = new Map();
@@ -104,7 +125,7 @@ export class ChannelWorld {
             const current = this.#seats.get(seat.controlSeat);
             if (current && current.connection === seat.connection) {
                 occupied.push(current.player.pose);
-                if (!seat.partner && current.player.party !== null)
+                if (seat.chain.length === 1 && current.player.party !== null)
                     claimed.add(current.player.party);
             } else if (seat.spawn && this.#open(seat.spawn.x, seat.spawn.y))
                 occupied.push(seat.spawn);
@@ -114,7 +135,7 @@ export class ChannelWorld {
             index,
             connection,
             avatar = null,
-            partner = null,
+            chain,
             spawn = null,
         } of ordered) {
             const prev = this.#seats.get(id);
@@ -124,7 +145,7 @@ export class ChannelWorld {
                     spawn && this.#open(spawn.x, spawn.y) ? spawn : this.#spawn(occupied);
                 const valid = (i) => Number.isInteger(i) && i >= 1 && i <= this.#villagers.length;
                 const party =
-                    !partner && valid(spawn?.party) && !claimed.has(spawn.party)
+                    chain.length === 1 && valid(spawn?.party) && !claimed.has(spawn.party)
                         ? spawn.party
                         : null;
                 if (party !== null) claimed.add(party);
@@ -135,13 +156,13 @@ export class ChannelWorld {
                 });
                 occupied.push(player.pose);
             }
-            if (partner && player.party !== null) player.clearParty();
+            if (chain.length > 1 && player.party !== null) player.clearParty();
             next.set(id, {
                 player,
                 index,
                 connection,
                 avatar,
-                partner,
+                chain: [...chain],
                 spawn: spawn ? { ...spawn } : null,
             });
         }
@@ -155,14 +176,19 @@ export class ChannelWorld {
         }
         const events = [];
         const players = Array.from(this.#seats.values(), (s) => s.player);
-        // Read partner movement from the same pre-step boundary, regardless of seat order.
+        // Select every target from one tick boundary; iteration order never
+        // determines who leads. A disconnected link cannot pull another player.
         const leaders = new Map();
-        for (const [id, { player }] of this.#seats)
-            if (player.controlling) leaders.set(id, { ...player.pose });
-        for (const [playerId, { player, partner }] of this.#seats) {
+        for (const [id, { player, chain }] of this.#seats) {
+            if (chain.length === 1 || player.controlling) continue;
+            const neighbor = nearestLink(this.#seats, chain, id);
+            if (neighbor) leaders.set(id, { ...neighbor.pose });
+        }
+        for (const [playerId, { player, chain }] of this.#seats) {
             const canJoin = (index) =>
-                !partner && !players.some((other) => other !== player && other.party === index);
-            for (const event of player.advance(this.#clock, leaders.get(partner), canJoin)) {
+                chain.length === 1 &&
+                !players.some((other) => other !== player && other.party === index);
+            for (const event of player.advance(this.#clock, leaders.get(playerId), canJoin)) {
                 events.push({ ...event, playerId });
             }
         }
@@ -174,10 +200,9 @@ export class ChannelWorld {
         const self = this.#seats.get(you);
         if (!self) return null;
         const poses = [self.player.pose, ...this.#villagers];
-        let member = self.player.party;
+        const member = self.player.party;
         for (const [id, { player }] of this.#seats) {
             if (id === you) continue;
-            if (id === self.partner) member = poses.length;
             poses.push(player.pose);
         }
         return { poses, member };
