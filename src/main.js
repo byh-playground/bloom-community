@@ -113,7 +113,7 @@ function draw(scene, nowMs) {
                     avatars: residentAppearance.map(({ avatar }) => avatar.id),
                     player,
                     door: gate?.door,
-                    portal: gate && scene.camera.project(gate.x, gate.y, 45),
+                    portal: gate && scene.camera.project(gate.x, gate.y, gate.signHeight),
                     residents: residents.slice(1).map(({ id }) => {
                         const pose = view.sample(id, 0);
                         return scene.camera.project(pose.x, pose.y, village.selectionOffsetYPx);

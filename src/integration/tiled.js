@@ -247,6 +247,7 @@ async function siteData(site) {
             y: model.y,
             width: model.width,
             height: model.depth,
+            signHeight: model.height * 0.4,
             door,
             previewUrl,
         };

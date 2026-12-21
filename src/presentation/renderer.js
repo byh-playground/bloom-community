@@ -2,7 +2,7 @@ import { createLens } from './lens.js';
 import { createWorldPass } from './world-pass.js';
 import { pick } from './picking.js';
 import { VectorContext, WebGLDevice } from '../../vendor/rendering.js';
-import { directions } from '../config.js';
+import { directions, residentScale } from '../config.js';
 import { bakeVillage, cursorSize, residentLabelSize } from './art.js';
 import { handSocket, residentPose, sculptAvatar } from './avatar-art.js';
 import { createMascotPass } from './mascot-pass.js';
@@ -102,7 +102,12 @@ export function createRenderer(canvas, residents, map) {
         for (const { foot, shape } of characters) {
             if (foot.depth < 60) continue;
             c.beginPath();
-            c.ellipse(foot.x, foot.y, shape.rx * foot.scale, 0.26 * shape.rx * foot.scale);
+            c.ellipse(
+                foot.x,
+                foot.y,
+                shape.rx * residentScale * foot.scale,
+                0.26 * shape.rx * residentScale * foot.scale,
+            );
             c.fill();
         }
         const localEntry = characters.find(({ index }) => index === 0);
@@ -119,14 +124,14 @@ export function createRenderer(canvas, residents, map) {
                 const from = handSocket(localEntry.swing, side);
                 const to = handSocket(mateEntry.swing, -side);
                 const { x: ax, y: ay } = project(
-                    local.x + right.x * from.x,
-                    local.y + right.y * from.x,
-                    -from.y,
+                    local.x + right.x * from.x * residentScale,
+                    local.y + right.y * from.x * residentScale,
+                    -from.y * residentScale,
                 );
                 const { x: bx, y: by } = project(
-                    mate.x + right.x * to.x,
-                    mate.y + right.y * to.x,
-                    -to.y,
+                    mate.x + right.x * to.x * residentScale,
+                    mate.y + right.y * to.x * residentScale,
+                    -to.y * residentScale,
                 );
                 connector(
                     c,
@@ -135,7 +140,7 @@ export function createRenderer(canvas, residents, map) {
                     bx,
                     by,
                     '#efcc91',
-                    Math.hypot(local.x - mate.x, local.y - mate.y) > 56,
+                    Math.hypot(local.x - mate.x, local.y - mate.y) > 56 * residentScale,
                 );
                 const age = elapsedMs - joinedAtMs;
                 if (!calm && age < 430) {
@@ -167,12 +172,12 @@ export function createRenderer(canvas, residents, map) {
         lens.draw(camera);
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         map.portals.forEach((portal, i) => {
-            const point = project(portal.x, portal.y, portal.previewUrl ? 46 : 55);
+            const point = project(portal.x, portal.y, portal.signHeight ?? 55);
             // Keep signs out of the player's silhouette while passing behind a roof.
             if (
                 localEntry &&
                 Math.abs(point.x - localEntry.foot.x) < 68 &&
-                point.y > localEntry.foot.y - 78 * localEntry.foot.scale &&
+                point.y > localEntry.foot.y - 78 * residentScale * localEntry.foot.scale &&
                 point.y < localEntry.foot.y + 20
             )
                 return;
@@ -184,7 +189,7 @@ export function createRenderer(canvas, residents, map) {
             if (foot.depth < 60 || (index !== 0 && world.hidden(camera, pose))) continue;
             const { x, y, cx, cy } = pose,
                 visual = art.people[index];
-            const head = project(x, y, -swing.headY + 21);
+            const head = project(x, y, (-swing.headY + 21) * residentScale);
             sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
             if (index !== 0 || !occluded)
                 directions.forEach(({ x: dx, y: dy }, j) => {
@@ -198,7 +203,7 @@ export function createRenderer(canvas, residents, map) {
             if (index === 0 && pointerType === 'touch') continue;
             const cursor = project(cx, cy);
             if (cursor.depth < 50) continue;
-            const body = project(x, y, 26);
+            const body = project(x, y, 26 * residentScale);
             c.globalAlpha = index === 0 ? 0.9 : 0.47;
             connector(c, body.x, body.y, cursor.x + 3, cursor.y - 1, residents[index].color, true);
             c.globalAlpha = index === 0 ? 1 : 0.78;

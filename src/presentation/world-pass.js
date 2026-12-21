@@ -1,4 +1,4 @@
-import { W, H } from '../config.js';
+import { W, H, village, residentScale } from '../config.js';
 import { createScenery } from './scenery.js';
 
 // All geometry, including upright actor planes, uses the same near plane.
@@ -197,7 +197,7 @@ export function createWorldPass(device, map) {
             for (const [a, b, low, high] of [
                 [pose.x, eye.x, x - width / 2, x + width / 2],
                 [pose.y, eye.y, y - depth / 2, y + depth / 2],
-                [24, eye.z, 0, height * 0.7],
+                [village.selectionOffsetYPx, eye.z, 0, height * 0.7],
             ]) {
                 if (Math.abs(b - a) < 1e-6) {
                     if (a < low || a > high) return false;
@@ -216,7 +216,7 @@ export function createWorldPass(device, map) {
         lamps,
         hidden,
         ground(camera, player) {
-            const focus = camera.project(player.x, player.y, 24);
+            const focus = camera.project(player.x, player.y, village.selectionOffsetYPx);
             uniforms = {
                 ...viewUniforms(camera),
                 u_tex: 0,
@@ -224,7 +224,7 @@ export function createWorldPass(device, map) {
                     focus.x * camera.dpr,
                     (camera.height - focus.y) * camera.dpr,
                     focus.depth,
-                    camera.dpr * focus.scale,
+                    camera.dpr * focus.scale * residentScale,
                 ],
             };
             plane.draw(pipeline, uniforms);

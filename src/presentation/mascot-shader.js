@@ -1,6 +1,7 @@
+import { residentScale } from '../config.js';
 import { projection } from './world-pass.js';
 import { hats, scarves } from './avatar-art.js';
-// A two-world-pixel cell follows the resident, independent of camera motion.
+// A two-pixel local cell follows the resident, independent of camera motion.
 // Only artwork is quantized. Simulation, interpolation and the camera stay continuous.
 export const vertex = `#version 300 es
 in vec2 a_corner;
@@ -18,8 +19,9 @@ void main() {
     shape=i_shape; trait=i_trait; tint=i_tint; hands=i_hands; gear=i_gear; face=i_anchor.zw;
     float extent=max(shape.x+9.,abs(gear.x)+18.);
     local=mix(vec2(-extent,gear.y-20.),vec2(extent,8.),a_corner);
-    vec2 ground=i_anchor.xy+u_right.xy*local.x;
-    gl_Position=projectWorld(vec3(ground,-local.y+.7));
+    vec2 size=local*${residentScale};
+    vec2 ground=i_anchor.xy+u_right.xy*size.x;
+    gl_Position=projectWorld(vec3(ground,-size.y+.7));
 }`;
 export const fragment = `#version 300 es
 precision highp float;

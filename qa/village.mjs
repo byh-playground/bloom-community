@@ -179,8 +179,8 @@ async function desktop(address, mode) {
             );
             return (
                 teammate &&
-                Math.abs(teammate.x - (player.x - player.fy * 42)) < 10 &&
-                Math.abs(teammate.y - (player.y + player.fx * 42)) < 10 &&
+                Math.abs(teammate.x - (player.x - player.fy * 29.4)) < 10 &&
+                Math.abs(teammate.y - (player.y + player.fx * 29.4)) < 10 &&
                 audio === 'running' &&
                 feedback.join === 1 &&
                 feedback.gate >= 1

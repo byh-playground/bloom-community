@@ -1,4 +1,4 @@
-import { village } from '../config.js';
+import { village, residentScale } from '../config.js';
 
 function subtract(a, b) {
     return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -58,7 +58,7 @@ export function pick(camera, buildings, characters, clientX, clientY) {
         if (centre.depth <= 0 || centre.depth >= nearest) continue;
         const x = (clientX - centre.x) / centre.scale;
         const y = (clientY - centre.y) / centre.scale;
-        const radius = shape?.rx ?? village.selectionOffsetYPx;
+        const radius = shape.rx * residentScale;
         if ((x / (radius + 3)) ** 2 + (y / (village.selectionOffsetYPx + 4)) ** 2 <= 1) {
             nearest = centre.depth;
             hit = { residentIndex: index };
