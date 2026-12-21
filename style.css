@@ -204,6 +204,12 @@ kbd {
     z-index: 2;
 }
 
+html[data-room] #action {
+    bottom: max(76px, calc(env(safe-area-inset-bottom) + 72px));
+}
+html[data-panel] #action {
+    display: none;
+}
 #leaveRoom {
     position: absolute;
     right: 18px;

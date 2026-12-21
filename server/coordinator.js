@@ -1,3 +1,4 @@
+import { createPartyTravel } from './travel.js';
 import { createChannelSeats, createMeshIdentity } from '../vendor/game-server.js';
 
 import { CHANNEL_CAPACITY as capacity, CHANNEL_PROTOCOL } from '../src/channel.js';
@@ -47,6 +48,7 @@ class VillageChannel {
     roomId = globalThis.crypto.randomUUID();
     members = new Map();
     #seats;
+    #travel = createPartyTravel(send);
     #host = null;
     #epoch = 0;
     #connection = 0;
@@ -115,6 +117,7 @@ class VillageChannel {
     }
 
     #leaveParty(member) {
+        this.#travel.abort(member);
         this.#clearInvites(member);
         const partner = this.members.get(member.partner);
         if (partner) partner.partner = null;
@@ -176,6 +179,7 @@ class VillageChannel {
         this.#seats.disconnect(member.ticket, member.generation, { hold });
         this.#clearInvites(member);
         member.socket = null;
+        this.#travel.abort(member);
         if (hold) {
             member.expiresAt = this.#now + reconnectMs;
             member.timer = globalThis.setTimeout(() => this.expire(), reconnectMs);
@@ -187,6 +191,14 @@ class VillageChannel {
     }
 
     receive(member, message) {
+        if (message.type === 'travel') {
+            this.#travel.start(member, this.members.get(member.partner), message);
+            return;
+        }
+        if (message.type === 'travel-ready' || message.type === 'travel-cancel') {
+            this.#travel.respond(member, message);
+            return;
+        }
         if (message.type === 'mesh-signal') {
             if (present(member) && present(this.members.get(message.to)))
                 this.#identity.signal(member.socket, message);

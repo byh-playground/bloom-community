@@ -46,6 +46,7 @@ jobs:
             server_paths: |
                 server/worker.js
                 server/coordinator.js
+                server/travel.js
                 src/channel.js
                 vendor/game-server.js
                 wrangler.toml
