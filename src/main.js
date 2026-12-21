@@ -61,11 +61,12 @@ async function fail(scene, error) {
     journey.hidden = true;
     canvas.removeAttribute('aria-busy');
     if (activeLaunch?.scene === scene) {
-        removeLaunch(activeLaunch);
+        activeLaunch = null;
         gamePanel.hidden = true;
         document.documentElement.removeAttribute('data-panel');
         $('leaveRoom').disabled = false;
     }
+    discardFrame();
     setCurrent({ phase: 'failed', checkpoint: scene.checkpoint, room: scene.room });
     $('hint').textContent = scene.room
         ? '실내를 열지 못했어요. 다시 시도하거나 광장으로 돌아가세요.'
@@ -79,8 +80,7 @@ function hideEntry() {
     entryProgress.hidden = true;
     entryProgress.value = 0;
 }
-// Keep at most one pending interior per plaza. Prefetch only data and art
-// during a user's dwell. The game iframe never starts on a cancelled visit.
+// Start the room artwork independently of the game's inactive document.
 function prepareInterior(scene, portal) {
     if (scene.prepared?.portal !== portal) {
         const result = hallMap(portal).then(
@@ -113,6 +113,7 @@ function entryEvent(scene, event) {
 document.addEventListener('visibilitychange', () => {
     if (current.phase !== 'village') return;
     if (document.hidden) {
+        if (!current.room) discardFrame();
         hideEntry();
         current.prepared = null;
     }
@@ -121,6 +122,11 @@ document.addEventListener('visibilitychange', () => {
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
     if (event.type === 'destination') scene.destination = event.point;
+    if (event.type === 'approach' && !scene.room && scene.phase === 'village') {
+        const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
+        if (portal && !document.hidden) ensureFrame(portal);
+        else discardFrame();
+    }
     if (event.type === 'party') {
         if (scene.phase === 'village' && event.member !== null && event.member !== scene.member)
             scene.sound?.play('join');
@@ -232,6 +238,7 @@ async function startVillage(checkpoint, room = null) {
     $('journeyTitle').textContent = room?.portal.name ?? '별빛 광장';
     $('journeyStatus').textContent = room ? '실내를 불러오는 중…' : '광장을 불러오는 중…';
     try {
+        if (room) ensureFrame(room.portal).bridge.prepare();
         if (room && !room.map) {
             const pending = room.pending;
             delete room.pending;
@@ -335,6 +342,7 @@ async function enterPortal(scene, portal) {
         openGame(portal, scene);
         return;
     }
+    if (!scene.room) ensureFrame(portal).bridge.prepare();
     setCurrent(Object.assign(scene, { phase: 'leaving' }));
     teardownVillage(scene);
     try {
@@ -350,6 +358,7 @@ async function enterPortal(scene, portal) {
             });
         }
         if (portal.surface === 'exit') {
+            discardFrame();
             return startVillage(scene.room.outside);
         }
         openGame(portal, scene);
@@ -370,18 +379,61 @@ $('action').addEventListener('click', () => {
 });
 
 let activeLaunch;
-function removeLaunch(launch) {
-    launch.bridge.close();
-    launch.frame.remove();
-    $('game-retry').onclick = null;
-    activeLaunch = null;
+let warm;
+function discardFrame() {
+    if (!warm) return;
+    warm.bridge.close();
+    warm.frame.remove();
+    warm = null;
+    delete gamePanel.dataset.bridge;
 }
-function restoreVillage(launch) {
+
+function ensureFrame(portal) {
+    if (warm?.portal === portal) return warm;
+    discardFrame();
+    const frame = document.createElement('iframe');
+    frame.inert = true;
+    frame.loading = 'eager';
+    frame.title = portal.name;
+    warm = { frame, portal };
+    bootFrame(warm);
+    gamePanel.append(frame);
+    return warm;
+}
+
+// A completed raid owns document-scoped graphics, sound and network resources.
+// Navigate the same iframe back to its inert entry. Panels stay in-document.
+function bootFrame(slot) {
+    slot.bridge?.close();
+    slot.frame.inert = true;
+    slot.bridge = hostCommunityGame({
+        frame: slot.frame,
+        origin: new URL(slot.portal.previewUrl).origin,
+        onState(state, detail) {
+            gamePanel.dataset.bridge = state;
+            if (activeLaunch) presentLaunch(activeLaunch, state, detail);
+        },
+        onReturn() {
+            if (activeLaunch) restoreVillage(activeLaunch, true);
+        },
+    });
+    slot.frame.src = communityEntry(slot.portal.previewUrl);
+}
+
+function restoreVillage(launch, completed = false) {
     if (activeLaunch !== launch) return;
     const { scene, portal } = launch;
-    removeLaunch(launch);
+    activeLaunch = null;
+    $('game-retry').onclick = null;
+    warm.frame.inert = true;
+    delete gamePanel.dataset.action;
+    delete gamePanel.dataset.surface;
     gamePanel.hidden = true;
     document.documentElement.removeAttribute('data-panel');
+    if (!completed || portal.surface === 'game') {
+        bootFrame(warm);
+        warm.bridge.prepare();
+    }
     if (portal.surface === 'panel') {
         // The panel shifts the canvas with CSS. Removing a transform does not
         // notify ResizeObserver after a phone rotates while the panel is open.
@@ -395,9 +447,9 @@ function restoreVillage(launch) {
 }
 
 function openGame(portal, scene) {
-    const frame = document.createElement('iframe');
+    const { frame } = ensureFrame(scene.room.portal);
     frame.title = scene.room.portal.name + ' · ' + portal.name;
-    const launch = { frame, scene, portal };
+    const launch = { scene, portal };
     activeLaunch = launch;
     const embedded = portal.surface === 'panel';
     if (embedded) {
@@ -411,52 +463,47 @@ function openGame(portal, scene) {
     $('panelTitle').textContent = frame.title;
     $('panelHead').hidden = !embedded;
     gamePanel.hidden = false;
-    const panel = $('game-connection');
-    launch.bridge = hostCommunityGame({
-        frame,
-        origin: new URL(portal.previewUrl).origin,
-        action: portal.id,
-        surface: portal.surface,
-        onState(state, detail) {
-            if (activeLaunch !== launch) return;
-            gamePanel.dataset.bridge = state;
-            const ready = state === 'ready';
-            const stalled = state === 'delayed' || state === 'unresponsive';
-            const saving = state === 'closing' || state === 'delayed';
-            panel.hidden = ready;
-            frame.inert = !ready;
-            if (ready) frame.focus({ preventScroll: true });
-            $('panelClose').disabled = !ready;
-            $('waitMore').hidden = !stalled;
-            $('game-retry').hidden = state !== 'failed' || launch.closing;
-            $('back').hidden = state === 'closing';
-            $('back').textContent = stalled || launch.closing ? '강제로 돌아가기' : '← 실내로';
-            const status = {
-                connecting: portal.name + ' 연결 중…',
-                starting: portal.name + ' 준비 중…',
-                closing: '변경 사항을 저장하고 있어요…',
-                delayed:
-                    '아직 저장 완료 응답이 없어요. 강제로 돌아가면 변경 사항이 사라질 수 있어요.',
-                checking: '게임 응답을 다시 확인하고 있어요…',
-                unresponsive: '게임이 응답하지 않아요. 잠시 기다리거나 실내로 돌아갈 수 있어요.',
-                failed: detail || portal.name + ' 연결에 실패했어요.',
-            };
-            const message = status[state] ?? '';
-            if ($('game-status').textContent !== message) $('game-status').textContent = message;
-            if (saving) launch.closing = true;
-        },
-        onReturn: () => restoreVillage(launch),
-    });
-    frame.src = communityEntry(portal.previewUrl);
-    gamePanel.append(frame);
+    warm.bridge.activate(portal.id, portal.surface);
     $('game-retry').onclick = () => {
         if (activeLaunch !== launch) return;
-        removeLaunch(launch);
-        openGame(portal, scene);
+        bootFrame(warm);
+        warm.bridge.activate(portal.id, portal.surface);
     };
 }
-$('panelClose').onclick = () => activeLaunch?.bridge.requestClose();
-$('waitMore').onclick = () => activeLaunch?.bridge.wait();
+
+function presentLaunch(launch, state, detail) {
+    const { portal } = launch;
+    const { frame } = warm;
+    const panel = $('game-connection');
+    const ready = state === 'ready';
+    const stalled = state === 'delayed' || state === 'unresponsive';
+    const saving = state === 'closing' || state === 'delayed';
+    panel.hidden = ready;
+    frame.inert = !ready;
+    if (ready) frame.focus({ preventScroll: true });
+    $('panelClose').disabled = !ready;
+    $('waitMore').hidden = !stalled;
+    $('game-retry').hidden = state !== 'failed' || launch.closing;
+    $('back').hidden = state === 'closing';
+    $('back').textContent = stalled || launch.closing ? '강제로 돌아가기' : '← 실내로';
+    const status = {
+        connecting: portal.name + ' 연결 중…',
+        preloaded: portal.name + ' 준비 중…',
+        preparing: portal.name + ' 준비 중…',
+        standby: portal.name + ' 준비 중…',
+        starting: portal.name + ' 준비 중…',
+        closing: '변경 사항을 저장하고 있어요…',
+        delayed: '아직 저장 완료 응답이 없어요. 강제로 돌아가면 변경 사항이 사라질 수 있어요.',
+        checking: '게임 응답을 다시 확인하고 있어요…',
+        unresponsive: '게임이 응답하지 않아요. 잠시 기다리거나 실내로 돌아갈 수 있어요.',
+        failed: detail || portal.name + ' 연결에 실패했어요.',
+    };
+    const message = status[state] ?? '';
+    if ($('game-status').textContent !== message) $('game-status').textContent = message;
+    if (saving) launch.closing = true;
+}
+$('panelClose').onclick = () => warm?.bridge.requestClose();
+$('waitMore').onclick = () => warm?.bridge.wait();
 $('back').onclick = () => {
     if (!activeLaunch) return;
     if (

@@ -33,7 +33,7 @@ try {
         });
     });
     let standalone = await page.context().newPage();
-    await standalone.goto(soulmori + '?bloomCommunity=2');
+    await standalone.goto(soulmori + '?bloomCommunity=3');
     await standalone.locator('[data-play]').waitFor();
     assert.equal(await standalone.locator('[data-community-return]').count(), 0);
     const standaloneSave = () =>
@@ -62,6 +62,12 @@ try {
 
     const game = page.frameLocator('#game iframe');
     await enterHall(page);
+    assert.equal(await page.locator('#game iframe').count(), 1);
+    await game
+        .locator('link[rel=modulepreload][href*="mount-raid"]')
+        .waitFor({ state: 'attached' });
+    assert.equal(await game.locator('canvas,iframe').count(), 0);
+    assert.deepEqual(requests, []);
     const pads = await page.evaluate(
         () => JSON.parse(globalThis.document.documentElement.dataset.renderStats).pads,
     );
@@ -227,7 +233,7 @@ try {
     await page.locator('#game[data-bridge=ready]').waitFor();
     const raid = page
         .frames()
-        .find((f) => /bloom-soulmori\/\?bloomCommunity=2#\/raid\//.test(f.url()));
+        .find((f) => /bloom-soulmori\/\?bloomCommunity=3#\/raid\//.test(f.url()));
     assert.ok(raid, 'existing raid route did not start');
     const run = await raid.evaluate(async () => {
         const { createProgressSave } = await import('/bloom-soulmori/src/progression/storage.js');
@@ -259,6 +265,9 @@ try {
     const launches = await page.evaluate(() =>
         globalThis.bloomQABridge.filter((x) => x.type === 'connected'),
     );
+    assert.ok(launches[0].bootId);
+    assert.equal(new Set(launches.slice(0, 4).map((x) => x.bootId)).size, 1);
+    assert.notEqual(launches[4].bootId, launches[0].bootId);
     assert.equal(new Set(launches.map((x) => x.launchId)).size, 5);
     standalone = await page.context().newPage();
     await standalone.goto(soulmori);

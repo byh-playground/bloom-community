@@ -1,6 +1,9 @@
 import {
     approachDoor,
     waitRoom,
+    waitStandby,
+    fixtureHTML,
+    fixtureState,
     enterHall,
     choosePad,
     verifyHallReturn,
@@ -160,15 +163,14 @@ async function turnCamera(p, key) {
     await p.keyboard.up(key);
 }
 
-async function desktop(address, mode) {
-    const preview = new URL('/bloom-soulmori/?bloomCommunity=2', address).href;
-    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    const workers = [];
-    const errors = [];
-    p.on('worker', (worker) => workers.push(worker));
-    p.on('pageerror', (error) => errors.push(error.message));
-    // Only the other product's HTTP response is a fixture. Village buttons,
-    // worker lifetimes and iframe creation/destruction use their real paths.
+async function mockClient(p, address) {
+    const preview = new URL('/bloom-soulmori/?bloomCommunity=3', address).href;
+    const body = fixtureHTML('/src/integration/bridge.js', [
+        { id: 'showcase', surface: 'panel' },
+        { id: 'equipment', surface: 'panel' },
+        { id: 'solo', surface: 'game' },
+        { id: 'multi', surface: 'game' },
+    ]);
     await p.route(preview, (route) =>
         route.fulfill({
             contentType: 'text/html',
@@ -176,23 +178,25 @@ async function desktop(address, mode) {
                 'Cross-Origin-Embedder-Policy': 'require-corp',
                 'Cross-Origin-Resource-Policy': 'cross-origin',
             },
-            body: `<!doctype html><title>Portal lifecycle fixture</title><button id="fixture-return">마을로</button>
-                <script type="module">
-                    import {joinCommunity} from '/src/integration/bridge.js';
-                    const connection = await joinCommunity({actions:[{id:'equipment',surface:'panel'},{id:'solo',surface:'game'},{id:'multi',surface:'game'}]});
-                    const button = document.getElementById('fixture-return');
-                    button.dataset.action = connection.action;
-                    button.dataset.surface = connection.surface;
-                    button.onclick = connection.requestReturn;
-                    connection.onClose(connection.requestReturn);
-                    connection.ready();
-                </script>`,
+            body,
         }),
     );
+    return preview;
+}
+
+async function desktop(address, mode) {
+    const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const workers = [];
+    const errors = [];
+    p.on('worker', (worker) => workers.push(worker));
+    p.on('pageerror', (error) => errors.push(error.message));
+    const preview = await mockClient(p, address);
+    const frame = p.locator('#game iframe');
     await p.goto(address);
     await ready(p, mode);
     assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
     assert.equal(workers.length, 1);
+    assert.equal(await frame.count(), 0);
     const base = await readStats(p);
     assert.equal(typeof base.occluded, 'boolean');
     assert.equal(base.mascotInstances, 4);
@@ -202,11 +206,18 @@ async function desktop(address, mode) {
     const turned = await readStats(p);
     assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
     await approachByClick(p);
+    await p.locator('#game[hidden][data-bridge=preloaded] iframe').waitFor({ state: 'attached' });
+    const cancelled = await fixtureState(p);
+    assert.ok(!cancelled.prepared && cancelled.token);
+    assert.equal(cancelled.activations, 0);
+    assert.equal(cancelled.buttons, 0);
+    assert.ok((await readStats(p)).destination);
     await p.keyboard.down('s');
     await changed(p, { dy: Math.cos(turned.cameraYaw) });
     await p.keyboard.up('s');
     await changed(p, { dx: 0, dy: 0 });
     assert.equal((await readStats(p)).destination, null);
+    await frame.waitFor({ state: 'detached' });
     await turnCamera(p, 'e');
     await resetCamera(p);
     const beforeD = await readStats(p);
@@ -265,14 +276,33 @@ async function desktop(address, mode) {
         assert.equal(await button.getAttribute('data-surface'), surface);
         return button;
     };
+    const launches = new Set();
     for (const action of ['solo', 'multi']) {
+        let walkingFrame, walkingToken;
         if (action === 'solo') {
             await approachByClick(p);
+            await p
+                .locator('#game[hidden][data-bridge=preloaded] iframe')
+                .waitFor({ state: 'attached' });
+            walkingFrame = await frame.elementHandle();
+            const walkingState = await fixtureState(p);
+            assert.equal(walkingState.activations, 0);
+            walkingToken = walkingState.token;
             await waitRoom(p, 'soulmori');
         } else await enterHall(p);
         await ready(p, mode);
         assert.equal(p.workers().length, 1);
         const hallWorker = p.workers()[0];
+        await waitStandby(p);
+        const warmFrame = walkingFrame ?? (await frame.elementHandle());
+        const sameFrame = () =>
+            frame.evaluate((current, original) => current === original, warmFrame);
+        assert.ok(await sameFrame());
+        const initial = await fixtureState(p);
+        assert.ok(initial.prepared && initial.token && initial.token !== cancelled.token);
+        if (walkingFrame) assert.equal(initial.token, walkingToken);
+        assert.equal(initial.activations, 0);
+        assert.equal(initial.buttons, 0);
         if (action === 'solo') {
             const { player } = await readStats(p);
             await p.keyboard.down('d');
@@ -280,15 +310,24 @@ async function desktop(address, mode) {
             await p.keyboard.up('d');
             await changed(p, { dx: 0, dy: 0 });
             await floorClick(p, 420, 335);
-            await choosePad(p, 'equipment');
-            await fixture('equipment', 'panel');
-            assert.equal(p.workers()[0], hallWorker);
-            await p.locator('#panelClose').click();
-            await verifyHallReturn(p);
-            assert.equal(p.workers()[0], hallWorker);
+            for (const [index, id] of ['equipment', 'showcase'].entries()) {
+                await choosePad(p, id);
+                const button = await fixture(id, 'panel');
+                launches.add(await button.getAttribute('data-launch'));
+                assert.ok(await sameFrame());
+                assert.equal((await fixtureState(p)).token, initial.token);
+                assert.equal(p.workers()[0], hallWorker);
+                await p.locator('#panelClose').click();
+                await verifyHallReturn(p);
+                assert.equal(p.workers()[0], hallWorker);
+                assert.ok(await sameFrame());
+                assert.deepEqual(await fixtureState(p), { ...initial, activations: index + 1 });
+            }
         }
         await choosePad(p, action);
         const back = await fixture(action, 'game');
+        launches.add(await back.getAttribute('data-launch'));
+        assert.ok(await sameFrame());
         assert.equal(p.workers().length, 0);
         assert.equal(await p.locator('html').getAttribute('data-scene'), 'game');
         await back.click();
@@ -296,6 +335,13 @@ async function desktop(address, mode) {
         await ready(p, mode);
         assert.equal(p.workers().length, 1);
         assert.notEqual(p.workers()[0], hallWorker);
+        assert.ok(await sameFrame());
+        const fresh = await fixtureState(p);
+        assert.notEqual(fresh.token, initial.token);
+        assert.ok(fresh.prepared && fresh.token);
+        assert.equal(fresh.activations, 0);
+        assert.equal(fresh.buttons, 0);
+        await warmFrame.dispose();
         await leaveHall(p, action === 'multi');
         await ready(p, mode);
         await p.getByText('파티 2명 · AI 동료').waitFor();
@@ -307,9 +353,10 @@ async function desktop(address, mode) {
     await p.getByText('혼자 · AI 주민 3명').waitFor();
     assert.deepEqual(errors, []);
     assert.equal(workers.length, 7);
+    assert.equal(launches.size, 4);
     console.log(
         mode +
-            ': WASD/blur, ground and building clicks, manual override, door rearm, party, equipment panel, solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
+            ': WASD/blur, ground and building clicks, manual override, door rearm, party, cancelled preload, shared equipment/showcase document, fresh standby after solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
     );
     await p.close();
 }
@@ -320,6 +367,7 @@ async function touch(address) {
         isMobile: true,
         deviceScaleFactor: 1,
     });
+    await mockClient(p, address);
     await p.goto(address);
     await ready(p, 'transfer');
     const cdp = await p.context().newCDPSession(p);
