@@ -38,7 +38,7 @@ export function communityEntry(entryUrl) {
     return url.href;
 }
 
-export function hostCommunityGame({ frame, origin, onState, onReturn }) {
+export function hostCommunityGame({ frame, origin, onState, onReturn, onSignal }) {
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     let state, detail, bootId, actions, timer, pulse, lastResponse, launch;
@@ -132,6 +132,10 @@ export function hostCommunityGame({ frame, origin, onState, onReturn }) {
                 return;
             }
             if (!launch || data.launchId !== launch.launchId) return;
+            if (data.type === 'game-signal' && launch.party?.size === 2) {
+                onSignal?.(data.packet, launch.party);
+                return;
+            }
             if (data.type === 'return') {
                 const action = launch;
                 launch = null;
@@ -183,6 +187,10 @@ export function hostCommunityGame({ frame, origin, onState, onReturn }) {
             if (state === 'standby') start();
             else onState(state, detail);
         },
+        signal(packet) {
+            if (launch?.party?.size === 2 && (state === 'starting' || state === 'ready'))
+                send('game-signal', { packet });
+        },
         requestClose() {
             if (state !== 'ready' || launch?.surface !== 'panel') return;
             transition('closing');
@@ -228,7 +236,17 @@ function createActivation(data, send, release) {
             send('failed', { launchId, message: '화면을 정리하지 못했어요.' });
         }
     }
+    const signals = new Set();
     const connection = {
+        sendSignal(packet) {
+            if (controller.signal.aborted || data.party?.size !== 2) return false;
+            notify('game-signal', { packet });
+            return true;
+        },
+        onSignal(listener) {
+            signals.add(listener);
+            return () => signals.delete(listener);
+        },
         launchId,
         action,
         surface,
@@ -258,7 +276,11 @@ function createActivation(data, send, release) {
     return {
         connection,
         dispose: () => deactivate(false),
-        receive(type) {
+        receive(type, packet) {
+            if (type === 'game-signal' && data.party?.size === 2 && !controller.signal.aborted) {
+                for (const listener of signals) listener(packet);
+                return;
+            }
             if (type === 'ping') notify('pong');
             if (type === 'close' && surface === 'panel' && ready && !closing) {
                 closing = true;
@@ -343,7 +365,7 @@ export function joinCommunity({ actions, prepare, activate }) {
                     );
             } else if (data.type === 'context') void start(data);
             else if (active && data.launchId === active.connection.launchId)
-                active.receive(data.type);
+                active.receive(data.type, data.packet);
         },
         options,
     );

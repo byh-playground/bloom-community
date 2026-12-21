@@ -54,7 +54,11 @@ function openSession() {
         onSignal(packet) {
             if (!hall.signal(packet)) current.link?.signal(packet);
         },
-        onTravel: (packet) => hall.receive(packet),
+        onTravel(packet) {
+            if (packet.type !== 'game-signal') return hall.receive(packet);
+            if (packet.roomId === hall.state?.roomId && activeLaunch?.trip?.key === packet.key)
+                warm.bridge.signal(packet.packet);
+        },
         onDisconnect() {
             cancelTravel();
             hall.disconnected();
@@ -352,6 +356,15 @@ function draw(scene, nowMs) {
                             : null,
                     destination: scene.destination ?? null,
                     room: scene.room?.portal.id ?? null,
+                    buildings: scene.room
+                        ? []
+                        : scene.portals
+                              .filter((p) => p.previewUrl)
+                              .map((p) => ({
+                                  id: p.id,
+                                  door: p.door,
+                                  screen: scene.camera.project(p.x, p.y, p.signHeight),
+                              })),
                     pads: scene.room
                         ? scene.portals.map(({ id, x, y, surface }) => ({
                               id,
@@ -589,7 +602,14 @@ async function enterPortal(scene, portal, travel = null, interior = null) {
         const size = selfSeat()?.chain?.length;
         if (!size || !roomProfile(portal, size)) {
             hideEntry();
-            reportTravelFailure('이 인원으로는 입장할 수 없어요.');
+            const max = Array.isArray(portal.rooms)
+                ? Math.max(...portal.rooms.map((r) => r?.maxPlayers))
+                : 1;
+            reportTravelFailure(
+                size > max && max > 0
+                    ? `${portal.name}은 최대 ${max}명까지 입장할 수 있어요.`
+                    : '이 인원으로는 입장할 수 없어요.',
+            );
             return;
         }
         if (size > 1) {
@@ -713,6 +733,10 @@ function bootFrame(slot) {
         onState(state, detail) {
             gamePanel.dataset.bridge = state;
             if (activeLaunch) presentLaunch(activeLaunch, state, detail);
+        },
+        onSignal(packet, party) {
+            if (activeLaunch?.trip?.key === party.key)
+                hall.send('game-signal', { key: party.key, packet });
         },
         onReturn() {
             if (activeLaunch) restoreVillage(activeLaunch, true);
