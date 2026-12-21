@@ -47,6 +47,7 @@ export function createSimulationRuntime(io, init) {
     const commands = {
         input: ({ input }) => world.setInput(input),
         release: () => world.releaseInput(),
+        visibility: ({ visible }) => world.setVisible(visible),
         select: (action) => world.select(action),
         party: ({ attached }) => world.setParty(attached === true),
         suspend() {

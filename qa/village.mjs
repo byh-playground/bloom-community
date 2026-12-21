@@ -1,3 +1,4 @@
+import { approachDoor, leaveDoor, enterGame, resetCamera, verifyReturn } from './entry.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -81,11 +82,13 @@ const changed = (page, { x = 0, y = 0, dx, dy }) =>
         },
         { x, y, dx, dy },
     );
-async function resetCamera(p) {
-    await p.keyboard.press('r');
-    await p.waitForFunction(
-        () => JSON.parse(globalThis.document.documentElement.dataset.renderStats).cameraYaw === 0,
-    );
+async function verifyHint(p) {
+    const hint = p.locator('#entryHint');
+    await hint.waitFor();
+    assert.match(await hint.textContent(), /소울모리/);
+    assert.equal(await p.locator('#entryProgress').isVisible(), false);
+    await hint.waitFor({ state: 'hidden', timeout: 4500 });
+    assert.equal(await p.locator('#game iframe').count(), 0);
 }
 
 async function turnCamera(p, key) {
@@ -139,8 +142,7 @@ async function desktop(address, mode) {
     const turned = await readStats(p);
     assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
     await p.mouse.click(turned.portal.x, turned.portal.y);
-    await p.getByRole('heading', { name: '소울모리' }).waitFor();
-    await p.locator('#cancel').click();
+    await verifyHint(p);
     await turnCamera(p, 'e');
     await resetCamera(p);
     await p.keyboard.down('d');
@@ -154,7 +156,7 @@ async function desktop(address, mode) {
         released.tick,
     );
     assert.equal((await readStats(p)).player.x, released.player.x);
-    // Disabled portal, pointer drag over the active portal, and cancel.
+    // Disabled portal, pointer drag over the active portal, and hint expiry.
     const { portal, elsewhere } = await readStats(p);
     await p.mouse.click(elsewhere.x, elsewhere.y);
     await p.mouse.move(portal.x, portal.y);
@@ -165,11 +167,10 @@ async function desktop(address, mode) {
         (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 4,
         released.tick,
     );
-    assert.equal(await p.locator('#portal').isVisible(), false);
+    assert.equal(await p.locator('#entryHint').isVisible(), false);
     await p.mouse.click(portal.x, portal.y);
-    await p.getByRole('heading', { name: '소울모리' }).waitFor();
-    await p.locator('#cancel').click();
-    assert.equal(await p.locator('#portal').isVisible(), false);
+    await verifyHint(p);
+    assert.equal(await p.locator('#entryHint').isVisible(), false);
     await p.locator('#action').dblclick();
     await p.getByText('파티 2명 · AI 동료').waitFor({ timeout: 4000 });
     await p.waitForFunction(
@@ -190,11 +191,8 @@ async function desktop(address, mode) {
         { timeout: 4500 },
     );
     for (let run = 0; run < 2; run++) {
-        const { portal: location } = await readStats(p);
-        await p.mouse.click(location.x, location.y);
-        await p.getByRole('heading', { name: '소울모리' }).waitFor({ timeout: 4000 });
         const done = workers.at(-1).waitForEvent('close', { timeout: 7000 });
-        await p.locator('#enter').click();
+        await enterGame(p);
         await done;
         await p.locator('#game iframe').waitFor();
         assert.equal(await p.locator('#game iframe').getAttribute('src'), preview);
@@ -205,7 +203,7 @@ async function desktop(address, mode) {
         await p.getByText('파티 2명 · AI 동료').waitFor();
         assert.equal(await p.locator('iframe').count(), 0);
         assert.equal(p.workers().length, 1);
-        assert.equal((await readStats(p)).player.x, released.player.x);
+        await verifyReturn(p);
     }
     await p.locator('#action').click();
     await p.getByText('혼자 · AI 주민 3명').waitFor();
@@ -213,7 +211,7 @@ async function desktop(address, mode) {
     assert.equal(workers.length, 3);
     console.log(
         mode +
-            ': WASD/blur, portal rules/cancel, party, two transitions, Q/E/R and projected building pick, 0 hot texture uploads',
+            ': WASD/blur, entry hint, door rearm, party, two transitions, Q/E/R and projected building pick, 0 hot texture uploads',
     );
     await p.close();
 }
@@ -273,7 +271,7 @@ async function touch(address) {
             ) > 0.15,
         start.cameraYaw,
     );
-    assert.equal(await p.locator('#portal').isVisible(), false);
+    assert.equal(await p.locator('#entryHint').isVisible(), false);
     // AI residents keep walking during the hybrid mouse and drag checks.
     const { residents } = await readStats(p);
     const resident = residents.find(({ x, y }) => x > 30 && x < 355 && y > 100 && y < 650);
@@ -287,7 +285,7 @@ async function touch(address) {
     const gate = (await readStats(p)).portal;
     await p.touchscreen.tap(gate.x, gate.y);
     await pointerState('tap');
-    await p.getByRole('heading', { name: '소울모리' }).waitFor();
+    await verifyHint(p);
     await pointerState('hidden');
     console.log(
         'mobile: joystick/cancel, no empty tap/drag marker, hybrid mouse, resident and portal tap feedback, expiry',
@@ -344,26 +342,19 @@ async function buildingEntry(address) {
     const p = await browser.newPage({ viewport: { width: 960, height: 540 } });
     await p.goto(address);
     await ready(p, 'transfer');
-    await resetCamera(p);
-    const { door } = await readStats(p);
-    await p.keyboard.down('d');
-    await p.waitForFunction(
-        (x) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).player.x >= x,
-        door.x + 2,
-    );
-    await p.keyboard.up('d');
-    await p.keyboard.down('w');
-    await p.getByRole('heading', { name: '소울모리' }).waitFor({ timeout: 5000 });
-    await p.locator('#cancel').click();
+    await approachDoor(p);
+    await p.keyboard.up('w');
+    await leaveDoor(p);
     const { tick } = await readStats(p);
     await p.waitForFunction(
-        (t) => JSON.parse(globalThis.document.documentElement.dataset.renderStats).tick > t + 8,
+        (t) =>
+            JSON.parse(globalThis.document.documentElement.dataset.renderStats ?? '{}').tick >
+            t + 24,
         tick,
+        { timeout: 5000 },
     );
-    await p.keyboard.up('w');
-    const { player } = await readStats(p);
-    assert.ok(player.y >= door.y && player.y < door.y + door.height);
-    assert.equal(await p.locator('#portal').isVisible(), false);
+    assert.equal(await p.locator('#game iframe').count(), 0);
+    assert.equal(await p.locator('#entryHint').isVisible(), false);
     await p.route('**/community/building.json', (route) =>
         route.fulfill({ status: 404, body: '' }),
     );
