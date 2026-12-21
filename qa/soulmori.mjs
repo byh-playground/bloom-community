@@ -62,6 +62,23 @@ try {
 
     const game = page.frameLocator('#game iframe');
     await enterHall(page);
+    const pads = await page.evaluate(
+        () => JSON.parse(globalThis.document.documentElement.dataset.renderStats).pads,
+    );
+    assert.deepEqual(pads.map((p) => p.id).sort(), [
+        'equipment',
+        'exit',
+        'multi',
+        'showcase',
+        'solo',
+    ]);
+    for (const [id, x] of [
+        ['showcase', 382],
+        ['equipment', 578],
+    ]) {
+        const pad = pads.find((item) => item.id === id);
+        assert.deepEqual([pad.x, pad.y, pad.surface], [x, 180, 'panel']);
+    }
     const openPad = async (id) => {
         await choosePad(page, id);
         await page.locator('#game[data-action="' + id + '"][data-bridge=ready]').waitFor();
@@ -70,12 +87,39 @@ try {
         await page.locator('#panelClose').click();
         await verifyHallReturn(page);
     };
-    await openPad('help');
-    await game.locator('.shrine-guide').waitFor();
-    await closePanel();
     await openPad('showcase');
-    await game.locator('[data-demo="3"]').click();
-    await game.locator('[data-demo="3"][aria-pressed=true]').waitFor();
+    const showcase = game.locator('.shrine-showcase');
+    const guide = showcase.locator('details[data-guide]');
+    const caption = showcase.locator('[data-demo-caption]');
+    await caption.waitFor();
+    await guide.waitFor();
+    assert.equal(await guide.evaluate((n) => n.open), false);
+    const overview = await showcase.innerText();
+    assert.match(overview, /자동/);
+    assert.match(overview, /대시/);
+    await showcase.locator('[data-demo="3"]').click();
+    await showcase.locator('[data-demo="3"][aria-pressed=true]').waitFor();
+    // The live frame remains hidden until the first combat frame is painted.
+    const demo = showcase.locator('iframe[src*="tier=3"]');
+    await demo.waitFor({ timeout: 45000 });
+    assert.equal(new URL(await demo.getAttribute('src'), soulmori).searchParams.get('guide'), '1');
+    const first = (await caption.innerText()).trim();
+    assert.ok(first);
+    const panel = await (await page.locator('#game iframe').elementHandle()).contentFrame();
+    await panel.waitForFunction(
+        (previous) => {
+            const text = globalThis.document.querySelector('[data-demo-caption]')?.innerText.trim();
+            return text && text !== previous;
+        },
+        first,
+        { timeout: 12000 },
+    );
+    assert.equal(await demo.isVisible(), true);
+    console.log('PASS guided stage 3:', first, '→', (await caption.innerText()).trim());
+    await guide.locator('summary').click();
+    assert.equal(await guide.evaluate((n) => n.open), true);
+    const rules = await guide.innerText();
+    for (const term of [/WASD/, /공명/, /부활/, /장비/]) assert.match(rules, term);
     await closePanel();
     await openPad('equipment');
     await game.locator('.gear-route').waitFor();
@@ -156,7 +200,7 @@ try {
     const pad = await page.evaluate(
         () =>
             JSON.parse(globalThis.document.documentElement.dataset.renderStats).pads.find(
-                (p) => p.id === 'help',
+                (p) => p.id === 'showcase',
             ).screen,
     );
     await cdp.send('Input.dispatchTouchEvent', {
@@ -164,19 +208,20 @@ try {
         touchPoints: [{ x: pad.x, y: pad.y, id: 1 }],
     });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await game.locator('.shrine-guide').waitFor();
+    await page.locator('#game[data-action=showcase][data-bridge=ready]').waitFor();
+    await showcase.waitFor();
+    assert.equal(await guide.evaluate((n) => n.open), false);
     await closePanel();
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await page.setViewportSize({ width: 960, height: 540 });
-    // Wait for a projected frame at the new width, not just the backing canvas resize.
-    await page.waitForFunction(() => {
+    // Wait until the projection has returned to its original desktop layout.
+    await page.waitForFunction((expected) => {
         const view = JSON.parse(globalThis.document.documentElement.dataset.renderStats);
-        return (
-            Math.abs(
-                view.pads.find((p) => p.id === 'equipment').screen.x - globalThis.innerWidth / 2,
-            ) < 1
-        );
-    });
+        return expected.every((p) => {
+            const pos = view.pads.find((item) => item.id === p.id).screen;
+            return Math.hypot(pos.x - p.screen.x, pos.y - p.screen.y) < 1;
+        });
+    }, pads);
     await openPad('solo');
     await game.locator('#raid-exit').waitFor({ timeout: 25000 });
     await page.locator('#game[data-bridge=ready]').waitFor();
@@ -214,7 +259,7 @@ try {
     const launches = await page.evaluate(() =>
         globalThis.bloomQABridge.filter((x) => x.type === 'connected'),
     );
-    assert.equal(new Set(launches.map((x) => x.launchId)).size, 6);
+    assert.equal(new Set(launches.map((x) => x.launchId)).size, 5);
     standalone = await page.context().newPage();
     await standalone.goto(soulmori);
     await standalone.locator('[data-play]').waitFor();
@@ -225,7 +270,7 @@ try {
     assert.deepEqual(after.clears, before.clears);
     assert.deepEqual(errors, []);
     console.log(
-        'PASS three panels, wrong sender ignored, direct local raid, shared settlement, party restored, no solo relay requests, offline multi rejected',
+        'PASS showcase, equipment, rotated showcase tap, wrong sender ignored, direct local raid, shared settlement, party restored, no solo relay requests, offline multi rejected',
     );
 } finally {
     await browser.close();

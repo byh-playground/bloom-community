@@ -81,7 +81,7 @@ BASE_SHA=<기준 커밋 SHA> npm run check:changed
 
 두 번째 인자는 실제 건물 파일을 제공하는 소울모리 저장소 또는 Pages 빌드 폴더입니다. 검수 시나리오는 출입구 진입과 벽, 건물 누락 시 광장 유지, 실제 버튼·입력·Worker 정리를 확인합니다. 브라우저는 외부 게임 페이지 대신 iframe 응답만 고정해서 정리/복귀를 검수합니다. 보존할 것: PC WASD와 blur 해제, 터치 한 번 누른 채 연속 조작/취소, 건물 및 지면 클릭 보행·입장 대기 취소·복귀 후 재진입 방지, 손잡기와 복귀, 두 번 연속 마을-게임 전환, Worker 오류와 재시도. HTTP 격리 헤더 서버에서 SAB도 실행합니다. 공개 브라우저의 외부 게임 접속과 실기기 GPU 지표는 이 검수와 별개입니다.
 
-두 실제 앱을 함께 시험하려면 Community의 Pages 스테이징을 `/bloom-community/`, 소울모리 `npm run build:pages` 결과를 같은 HTTP 서버의 `/bloom-soulmori/`에 둡니다. `node qa/soulmori.mjs http://127.0.0.1:8000/bloom-community/`로 도움말·쇼케이스·장비 관리·싱글 전투·실내 및 광장 복귀, 잘못된 Window의 복귀 무시와 독립 실행 시 같은 도전의 정산 기록을 검증합니다. 이 시나리오에서는 외부 릴레이 접근을 막아 사용 여부만 검사하며 멀티 성능은 측정하지 않습니다.
+두 실제 앱을 함께 시험하려면 Community의 Pages 스테이징을 `/bloom-community/`, 소울모리 `npm run build:pages` 결과를 같은 HTTP 서버의 `/bloom-soulmori/`에 둡니다. `node qa/soulmori.mjs http://127.0.0.1:8000/bloom-community/`로 쇼케이스(전투 시연·특징·규칙)와 장비 관리·싱글 전투·실내 및 광장 복귀, 잘못된 Window의 복귀 무시와 독립 실행 시 같은 도전의 정산 기록을 검증합니다. 이 시나리오에서는 외부 릴레이 접근을 막아 사용 여부만 검사하며 멀티 성능은 측정하지 않습니다.
 
 Windows에서 두 앱의 레이드를 실제 GPU로 확인할 때는 `COMMUNITY_QA_BROWSER`에 Chrome 실행 파일 경로를 지정합니다. 이 경우 Playwright에서 D3D11을 요청합니다. 기본 Chromium의 소프트웨어 렌더링에서는 레이드 진행 대기가 시간 초과될 수 있습니다.
 
