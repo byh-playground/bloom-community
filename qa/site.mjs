@@ -9,14 +9,26 @@ import { fixtureHTML } from './entry.mjs';
 const root = resolve(process.argv[2] ?? '.');
 const provider = resolve(process.argv[3] ?? '../bloom-soulmori');
 await readFile(resolve(provider, 'community/hd.json'));
-const rallyPath = process.argv[1].endsWith('local.mjs') ? process.argv[5] : process.argv[4];
-const rally = rallyPath ? resolve(rallyPath) : null;
+const arg = process.argv[1].endsWith('local.mjs') ? 5 : 4;
+const providers = new Map([['bloom-soulmori', provider]]);
+if (process.argv[arg]) providers.set('rally-frontier', resolve(process.argv[arg]));
+const folders = { takraw: 'bloom-takraw', janggimori: 'bloom-janggimori', pinmori: 'pinmori' };
+for (let i = arg + 1; i < process.argv.length; i += 2) {
+    const id = process.argv[i];
+    if (!Object.hasOwn(folders, id) || !process.argv[i + 1])
+        throw Error('Expected provider name and site folder');
+    providers.set(folders[id], resolve(process.argv[i + 1]));
+}
 const headers = {
     '.svg': 'image/svg+xml',
     '.webp': 'image/webp',
     '.woff2': 'font/woff2',
     '.webmanifest': 'application/manifest+json',
     '.js': 'text/javascript',
+    '.wasm': 'application/wasm',
+    '.mjs': 'text/javascript',
+    '.ogg': 'audio/ogg',
+    '.mp3': 'audio/mpeg',
     '.css': 'text/css',
     '.html': 'text/html',
     '.png': 'image/png',
@@ -29,20 +41,13 @@ export function source(isolated = false) {
         try {
             let path = new URL(request.url, 'http://localhost').pathname;
             if (path.endsWith('/')) path += 'index.html';
-            const game = path.startsWith('/bloom-soulmori/');
-            const duel = path.startsWith('/rally-frontier/');
-            if (duel && !rally) throw Error('Missing Rally provider');
-            const folder = duel ? rally : game ? provider : root;
-            const file = resolve(
-                folder,
-                duel
-                    ? path.slice('/rally-frontier/'.length)
-                    : game
-                      ? path.slice('/bloom-soulmori/'.length)
-                      : path.startsWith('/bloom-community/')
-                        ? path.slice('/bloom-community/'.length)
-                        : '.' + path,
-            );
+            const key = path.split('/')[1];
+            const folder = providers.get(key) ?? root;
+            const relative =
+                providers.has(key) || key === 'bloom-community'
+                    ? path.slice(key.length + 2)
+                    : '.' + path;
+            const file = resolve(folder, relative);
             if (!file.startsWith(folder + sep)) throw new Error('not found');
             if (isolated) {
                 response.setHeader('Cross-Origin-Opener-Policy', 'same-origin');

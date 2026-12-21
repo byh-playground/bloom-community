@@ -208,3 +208,10 @@ if (wantsCommunity()) {
 쌀콩팡(`rally-frontier`)의 건물 ID는 `rally`입니다. 한 명일 때는 `campaign`, `ai`, `online`이 열리고 두 명일 때는 `ready` 장판으로 `online` 동작을 시작합니다. 게임은 파티 컨텍스트가 있을 때만 대기방 연결을 사용합니다.
 
 SDK v3의 `connection.sendSignal({from,to,message})`과 `connection.onSignal(listener)`로 두 자리 사이의 GameKit 연결 신호를 교환합니다. 구독은 반환된 함수로 해제합니다. 호스트는 iframe 출처, 문서와 실행 ID를 확인하고 서버는 방 ID와 출발 키 및 두 참가자의 소켓을 검사합니다. 두 사람의 게임이 시작되어도 재연결 신호를 처리하며 한쪽이 복귀·퇴장하거나 출발이 취소되면 전달을 끝냅니다. 게임 입력·판정과 결과는 게임이 관리합니다. 공개 대기열과 입장 키를 공유하지 않습니다.
+
+### 공통 게임 시작과 연결
+
+- 전체 화면 게임은 `bootCommunityGame({actions,load})`를 사용합니다. 독립 실행은 `load(null)`, 커뮤니티는 장판 활성화 시점에만 `load(connection)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 기존 `joinCommunity` 수명 주기를 사용합니다.
+- 두 명이 시작할 때 `connection.duel()`을 게임의 기존 GameKit 방 옵션에 병합합니다. 쌀콩팡과 장기모리는 일반 방, 블룸 발 배구는 동적 방의 연결 신호를 사용합니다. 인증된 두 좌석 외에는 전달하지 않고, 플레이 중에는 경기 입력을 마을 서버에 보내지 않습니다.
+- 다인 게임의 개인별 예약은 GameKit `openParty`와 `createPartyLobby`가 담당합니다. 게임이 시작 조건과 정원, 예약 및 취소 정책을 제공합니다.
+- SDK 원본은 `src/integration/bridge.js`와 GameKit 공식 배포 모듈 `community.generated.js`입니다. `sdk.lock.json`에 두 파일 해시와 GameKit 태그를 고정합니다. 수정 후 공식 태그의 manifest와 대조하고 해시를 갱신하세요. `node tools/install-sdk.mjs ../bloom-takraw/src/community` 등으로 두 파일과 lock을 게임에 함께 반영합니다. 해시 검사는 Pages 스테이징에도 적용됩니다.

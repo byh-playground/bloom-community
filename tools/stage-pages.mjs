@@ -1,3 +1,4 @@
+import './verify-sdk.mjs';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';

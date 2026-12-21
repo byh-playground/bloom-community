@@ -31,7 +31,7 @@ export function createVillageSession({
     onDisconnect,
 }) {
     const url = endpoint();
-    const key = 'bloom-community:seat:' + url;
+    const key = 'bloom-community:seat:' + CHANNEL_PROTOCOL + ':' + url;
     let socket;
     let roster;
     let pending;

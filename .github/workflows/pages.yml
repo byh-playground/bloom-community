@@ -48,6 +48,7 @@ jobs:
                 server/coordinator.js
                 server/travel.js
                 server/hall.js
+                src/integration/community.generated.js
                 server/mesh.js
                 src/channel.js
                 vendor/game-server.js
