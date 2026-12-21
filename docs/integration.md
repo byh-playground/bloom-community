@@ -7,6 +7,12 @@
 3. 광장의 `Games` 레이어에 점을 추가합니다. 클래스는 `Game`, 이름은 게임 ID, 문자열 속성 `root`는 같은 출처의 배포 경로입니다. 점은 건물 바닥의 북서쪽 모서리입니다. 길과 문이 겹치거나 막히지 않도록 배치합니다. `Lot`은 준비 중인 가판대의 기준점입니다.
 4. 게임을 먼저 배포한 뒤 광장을 배포합니다. 같은 위치에서 외형만 바꿀 때는 게임 쪽만 배포합니다. 건물 오류는 해당 장소에만 표시하며 광장은 계속 열립니다.
 
+## 필수 쇼케이스
+
+모든 게임의 `hd.json`에 `{ "id": "showcase", "name": "쇼케이스", "surface": "panel" }`을 등록합니다. 모든 인원 구간의 `actions`와 실내 장판에도 `showcase`가 있어야 합니다. 누락된 설정은 해당 장소에서만 입장을 차단합니다.
+
+`bootCommunityGame({actions,load,showcase})`는 패널 동작을 자동으로 등록하므로 `actions`에는 게임 실행 동작만 전달합니다. `showcase`에는 같은 출처의 실제 시연 주소 `src`, 제목 `title`, 조작 및 특징 문구 `tips`, 시연이 준비되었는지 확인하는 `ready(window)`와 필요한 경우 `start(window)`를 지정합니다. 시연은 일반 저장, 공개 매칭과 분리합니다. 닫으면 시연 문서를 제거합니다. 소울모리처럼 자체 패널을 제공하는 게임은 `joinCommunity`를 통해 같은 동작을 구현합니다.
+
 ## 게임 측 파일
 
 게임의 공개 루트 바로 아래 `community/` 디렉터리에 매니페스트와 리소스를 둡니다. 기존 마을 코드를 수정할 필요가 없습니다. 게임이 추가될 때는 광장의 등록 데이터와 게임 쪽 파일만 바뀝니다. 소울모리의 실제 `hd.json`은 다음과 같습니다.
@@ -211,7 +217,7 @@ SDK v3의 `connection.sendSignal({from,to,message})`과 `connection.onSignal(lis
 
 ### 공통 게임 시작과 연결
 
-- 전체 화면 게임은 `bootCommunityGame({actions,load})`를 사용합니다. 독립 실행은 `load(null)`, 커뮤니티는 장판 활성화 시점에만 `load(connection)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 기존 `joinCommunity` 수명 주기를 사용합니다.
+- 전체 화면 게임은 `bootCommunityGame({actions,load,showcase})`를 사용합니다. 독립 실행은 `load(null)`, 커뮤니티는 장판 활성화 시점에만 `load(connection)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 기존 `joinCommunity` 수명 주기를 사용합니다.
 - 두 명이 시작할 때 `connection.duel()`을 게임의 기존 GameKit 방 옵션에 병합합니다. 쌀콩팡과 장기모리는 일반 방, 블룸 발 배구는 동적 방의 연결 신호를 사용합니다. 인증된 두 좌석 외에는 전달하지 않고, 플레이 중에는 경기 입력을 마을 서버에 보내지 않습니다.
 - 다인 게임의 개인별 예약은 GameKit `openParty`와 `createPartyLobby`가 담당합니다. 게임이 시작 조건과 정원, 예약 및 취소 정책을 제공합니다.
 - SDK 원본은 `src/integration/bridge.js`와 GameKit 공식 배포 모듈 `community.generated.js`입니다. `sdk.lock.json`에 두 파일 해시와 GameKit 태그를 고정합니다. 수정 후 공식 태그의 manifest와 대조하고 해시를 갱신하세요. `node tools/install-sdk.mjs ../bloom-takraw/src/community` 등으로 두 파일과 lock을 게임에 함께 반영합니다. 해시 검사는 Pages 스테이징에도 적용됩니다.

@@ -12,7 +12,7 @@
 
 ### 입장과 입력 확정
 
-1. `src/channel.js`의 `bloom-community-mesh-2` 프로토콜로 WebSocket에 접속합니다. 빈 좌석이 있는 채널을 배정하고 정원이 찼으면 새 채널을 엽니다. 채널당 사용자 좌석은 20개입니다. AI 주민 3명은 좌석을 쓰지 않습니다. 한 명이어도 같은 온라인 경로를 사용합니다.
+1. `src/channel.js`의 `bloom-community-mesh-3` 프로토콜로 WebSocket에 접속합니다. 빈 좌석이 있는 채널을 배정하고 정원이 찼으면 새 채널을 엽니다. 채널당 사용자 좌석은 20개입니다. AI 주민 3명은 좌석을 쓰지 않습니다. 한 명이어도 같은 온라인 경로를 사용합니다.
 2. 광장 참가자는 WebRTC Mesh로 연결합니다. 중도 입장자는 호스트의 확정 체크포인트에서 시작합니다. 모든 참가자가 채널 전체를 시뮬레이션하며 관심 영역(AOI)별로 입력을 거르지 않습니다.
 3. 고정 20 TPS는 `src/config.js`에서 정합니다. GameKit의 `tickTime`과 `createDeadlineScheduler`로 진행합니다. 직접 받은 입력을 예측에 쓰고, 호스트가 마감한 입력 목록을 기준으로 누락된 내용을 요청합니다. GameKit 롤백으로 불일치 구간을 재실행합니다. 자신의 포털 입장처럼 화면을 바꾸는 이벤트는 틱 확정 후에 처리합니다.
 4. Worker는 화면용 순번, 명단 버전, 인원수와 캐릭터별 위치·커서·입력·방향 8개 값을 보냅니다. 메인은 명단과 일치하는 프레임만 방문 콜백에서 읽어 표시용으로 복사합니다. 화면 순번은 롤백 가능한 시뮬레이션 틱과 구분합니다.
@@ -42,7 +42,7 @@
 
 ## 렌더링 및 GameKit 고정
 
-[GameKit v0.69.10](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.10)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
+[GameKit v0.69.11](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.11)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
 
 지면, 텍스처를 입힌 입체 구조물과 도트 주민은 같은 WebGL2 깊이 버퍼를 씁니다. 주민은 카메라를 향해 서는 평면에서 한 번에 그립니다. 지면의 정적 그림자는 맵을 열 때 계산합니다. 구조물은 재질별로 묶어 올리고 GPU 복사본에 화면 가장자리 흐림과 밝은 부분의 번짐, 비네팅을 적용합니다. 이름표, 키, 커서는 마지막에 그립니다. `?debug=1`의 `data-render-stats`에서 cameraYaw(라디안), occluded, 드로우 수, 정점 수, 텍스처 업로드를 확인합니다. 화면 크기가 달라지면 후처리 텍스처도 다시 준비합니다.
 
@@ -126,3 +126,15 @@ node qa/lifecycle.mjs http://127.0.0.1:8000/bloom-community/
 ### 쌀콩팡 대전 검수
 
 쌀콩팡에서 `npm ci`와 `npm run build`를 실행하고 Community에서 `node qa/rally.mjs . ../bloom-soulmori/_site ../rally-frontier/_site`를 실행합니다. 두 브라우저가 손잡고 입장한 뒤 준비 장판을 각각 밟습니다. 공개 대기열을 거치지 않고 대전하는지, 항복한 쪽과 상대방의 결과가 일치하는지, 먼저 복귀한 사람과 나중에 복귀한 사람이 같은 방으로 돌아오는지 확인합니다.
+
+### 종목별 1대1 및 쇼케이스
+
+각 저장소에서 게임 원본이나 정적 배포 폴더를 준비합니다. 쌀콩팡은 `npm run build`, 장기모리는 `npm run build:game`을 실행합니다. 아래 명령은 개인별 쇼케이스, 준비 취소, 네이티브 WebRTC 대전과 같은 방 복귀를 검사합니다. 각 게임의 제어 신호는 같은 대기방 멤버에게만 갑니다.
+
+```sh
+node qa/rally.mjs . ../bloom-soulmori/_site ../rally-frontier/_site
+node qa/duel.mjs . ../bloom-soulmori/_site ../rally-frontier/_site takraw ../bloom-takraw
+node qa/duel.mjs . ../bloom-soulmori/_site ../rally-frontier/_site janggimori ../bloom-janggimori/dist
+```
+
+`qa/local.mjs`에서도 쌀콩팡 폴더 뒤에 `takraw ../bloom-takraw janggimori ../bloom-janggimori/dist`처럼 종목 ID와 폴더를 이어서 지정할 수 있습니다. 제공하지 않은 게임은 로컬에서만 이용할 수 없습니다.

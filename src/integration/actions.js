@@ -117,6 +117,8 @@ export function roomLayout(portal, interior, count) {
     const portals = interior.allPads.filter(
         (p) => p.id === 'exit' || profile.actions.includes(p.id),
     );
+    if (!portals.some((p) => p.id === 'showcase' && p.surface === 'panel'))
+        throw Error('Missing showcase pad');
     if (portal.rooms && portals.length !== profile.actions.length + 1)
         throw Error('Missing room pads');
     return { ...interior, portals, profile };

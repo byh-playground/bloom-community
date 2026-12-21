@@ -51,7 +51,7 @@ async function janggimori(players) {
     await second.game.locator('#connectionExit').click();
 }
 
-// node qa/duel.mjs . ../bloom-soulmori/_site ../rally-community-sync/_site takraw ../bloom-takraw-community
+// node qa/duel.mjs . ../bloom-soulmori/_site ../rally-frontier/_site takraw ../bloom-takraw
 const providers = { takraw, janggimori };
 const id = process.argv[5];
 assert.ok(Object.hasOwn(providers, id));
