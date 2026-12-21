@@ -8,7 +8,13 @@
     </head>
     <body>
         <main>
-            <canvas id="world" width="960" height="540" aria-label="커뮤니티 마을"></canvas>
+            <canvas
+                tabindex="-1"
+                id="world"
+                width="960"
+                height="540"
+                aria-label="커뮤니티 마을"
+            ></canvas>
             <header>
                 <div class="brand"><small>BLOOM COMMUNITY</small><b>별빛 광장</b></div>
                 <span id="party">혼자 · AI 주민 3명</span>
@@ -20,12 +26,16 @@
             <div id="stick"><i></i></div>
             <button id="retry" type="button" hidden>다시 시도</button>
             <button id="action" type="button" disabled>손잡기</button>
-            <section id="portal" aria-labelledby="portalTitle" hidden>
-                <h2 id="portalTitle"></h2>
-                <p>혼자 플레이</p>
-                <button id="enter" type="button">▶ 플레이</button>
-                <button id="cancel" type="button">닫기</button>
-            </section>
+            <div id="entryHint" hidden>
+                <span id="entryText" role="status"></span>
+                <progress
+                    id="entryProgress"
+                    aria-label="입장 진행"
+                    max="1"
+                    value="0"
+                    hidden
+                ></progress>
+            </div>
             <section id="game" hidden>
                 <div id="game-connection">
                     <p id="game-status" role="status"></p>

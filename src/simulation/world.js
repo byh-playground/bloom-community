@@ -26,6 +26,9 @@ export class VillageWorld {
     #input = neutral;
     #actions = [];
     #tick;
+    #entryTicks = 0;
+    #lockedDoor;
+    #visible = true;
 
     constructor({ checkpoint, blocks, entrances }) {
         this.#blocks = blocks;
@@ -37,6 +40,8 @@ export class VillageWorld {
         this.#party = checkpoint?.party ?? null;
         this.#selected = checkpoint?.selected ?? 1;
         this.#tick = checkpoint?.tick ?? 0;
+        // A return restores the feet inside the same doorway. Require a fresh visit.
+        if (checkpoint) this.#lockedDoor = this.#doorAtPlayer();
     }
 
     get tick() {
@@ -47,6 +52,38 @@ export class VillageWorld {
     }
     writeDisplay(write) {
         write(this.#tick, this.#poses);
+    }
+
+    setVisible(visible) {
+        this.#visible = visible;
+        if (!visible) this.#entryTicks = 0;
+    }
+
+    #doorAtPlayer() {
+        const { x, y } = this.#poses[0];
+        return this.#entrances.find(({ door }) => contains(door, x, y));
+    }
+
+    #advanceEntry(events, clock, moved) {
+        const entry = this.#doorAtPlayer();
+        if (this.#lockedDoor !== entry) this.#lockedDoor = undefined;
+        if (!entry || moved || this.#lockedDoor || !this.#visible) {
+            if (this.#entryTicks) events.push({ type: 'entry-cancel' });
+            this.#entryTicks = 0;
+            return;
+        }
+        const elapsed = clock.tickToMs(++this.#entryTicks);
+        if (elapsed >= village.entryDelayMs) {
+            this.#lockedDoor = entry;
+            this.#entryTicks = 0;
+            events.push({ type: 'enter', id: entry.id });
+        } else {
+            events.push({
+                type: 'entry-progress',
+                id: entry.id,
+                progress: elapsed / village.entryDelayMs,
+            });
+        }
     }
 
     setInput(input) {
@@ -129,7 +166,7 @@ export class VillageWorld {
                     this.#selected = residentIndex;
                     this.#party ??= residentIndex;
                 } else if (this.#entrances.some((entry) => entry.id === portalId)) {
-                    events.push({ type: 'portal', id: portalId });
+                    events.push({ type: 'entry-hint', id: portalId });
                 } else continue;
                 if (action.pointerType === 'touch')
                     events.push({ type: 'touch-interaction', x, y });
@@ -150,11 +187,7 @@ export class VillageWorld {
         const oldX = player.x,
             oldY = player.y;
         this.#poses.forEach((pose, i) => this.#stepActor(pose, inputs[i], distance));
-        const entered = this.#entrances.find(
-            ({ door }) => contains(door, player.x, player.y) && !contains(door, oldX, oldY),
-        );
-        if (entered && !events.some((e) => e.type === 'portal'))
-            events.push({ type: 'portal', id: entered.id });
+        this.#advanceEntry(events, clock, player.x !== oldX || player.y !== oldY);
         if (this.#party !== null) {
             const mate = this.#poses[this.#party];
             if (

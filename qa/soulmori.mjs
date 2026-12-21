@@ -1,3 +1,4 @@
+import { enterGame, verifyReturn } from './entry.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
@@ -59,15 +60,8 @@ try {
     await page.locator('#action').click();
     await page.getByText('파티 2명 · AI 동료').waitFor();
 
-    const gateway = async () => {
-        const { portal } = await page.evaluate(() =>
-            JSON.parse(globalThis.document.documentElement.dataset.renderStats),
-        );
-        await page.mouse.click(portal.x, portal.y);
-        await page.locator('#enter').click();
-    };
     const game = page.frameLocator('#game iframe');
-    await gateway();
+    await enterGame(page);
     await game.locator('[data-play]').waitFor({ state: 'attached' });
     await page.locator('#game[data-bridge=ready]').waitFor();
     assert.equal(await page.workers().length, 0);
@@ -114,13 +108,15 @@ try {
     page.once('dialog', (dialog) => dialog.accept());
     await game.getByRole('button', { name: '마을로 돌아가기' }).click();
     await readyVillage();
+    await verifyReturn(page);
     await page.getByText('파티 2명 · AI 동료').waitFor();
     assert.equal(await page.locator('#game iframe').count(), 0);
 
-    await gateway();
+    await enterGame(page);
     await page.locator('#game[data-bridge=ready]').waitFor();
     await game.locator('[data-community-return]').click();
     await readyVillage();
+    await verifyReturn(page);
     await page.getByText('파티 2명 · AI 동료').waitFor();
     const launches = await page.evaluate(() =>
         globalThis.bloomQABridge.filter((x) => x.type === 'connected'),

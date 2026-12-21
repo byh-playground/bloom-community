@@ -14,7 +14,8 @@ import { prepareResidentAppearance } from './presentation/resident-appearance.js
 const $ = (id) => document.getElementById(id);
 const canvas = $('world');
 const uiHint = $('hint').innerHTML;
-const portalPanel = $('portal');
+const entryHint = $('entryHint');
+const entryProgress = $('entryProgress');
 const gamePanel = $('game');
 const debug = new URLSearchParams(location.search).has('debug');
 const shutdownTimeoutMs = 4500;
@@ -36,6 +37,7 @@ function reflectParty(member) {
     $('action').textContent = member === null ? '손잡기' : '손 놓기';
 }
 function teardownVillage(scene) {
+    hideEntry(scene);
     cancelAnimationFrame(scene.frame);
     scene.input?.dispose();
     scene.renderer?.dispose();
@@ -46,20 +48,45 @@ async function fail(scene, error) {
     if (current !== scene) return;
     console.error(error);
     setCurrent({ phase: 'failed', checkpoint: scene.checkpoint });
-    portalPanel.hidden = true;
     $('hint').textContent = '마을을 열지 못했어요. 다시 시도해 주세요.';
     delete document.documentElement.dataset.simulationMode;
     teardownVillage(scene);
     await scene.host?.close();
 }
-function showPortal(scene, id) {
-    const portal = scene.portals.find((item) => item.id === id && item.previewUrl);
-    if (!portal) return;
-    scene.portal = portal;
-    $('portalTitle').textContent = portal.name;
-    if (portalPanel.hidden) scene.sound?.play('gate');
-    portalPanel.hidden = false;
+function hideEntry(scene) {
+    clearTimeout(scene.hintTimer);
+    entryHint.hidden = true;
+    entryProgress.hidden = true;
+    entryProgress.value = 0;
 }
+function entryEvent(scene, event) {
+    if (event.type === 'entry-cancel') return hideEntry(scene);
+    if (document.hidden) return;
+    const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
+    if (!portal) return;
+    if (event.type === 'enter') return void enterPortal(scene, portal);
+    if (event.type === 'entry-hint') {
+        if (!entryProgress.hidden) return;
+        clearTimeout(scene.hintTimer);
+        $('entryText').textContent =
+            portal.name + ' · 입구에 ' + village.entryDelayMs / 1000 + '초간 서면 입장해요';
+        scene.hintTimer = setTimeout(() => hideEntry(scene), 2000);
+    } else {
+        if (entryProgress.hidden) {
+            clearTimeout(scene.hintTimer);
+            $('entryText').textContent = portal.name + ' · 혼자 연습 입장 중';
+            entryProgress.hidden = false;
+        }
+        entryProgress.value = event.progress;
+    }
+    if (entryHint.hidden) scene.sound?.play('gate');
+    entryHint.hidden = false;
+}
+document.addEventListener('visibilitychange', () => {
+    if (current.phase !== 'village') return;
+    if (document.hidden) hideEntry(current);
+    current.host.send({ type: 'visibility', visible: !document.hidden });
+});
 function onVillageEvent(scene, event) {
     if (current !== scene) return;
     if (event.type === 'party') {
@@ -68,7 +95,8 @@ function onVillageEvent(scene, event) {
         scene.member = event.member;
         reflectParty(scene.member);
     }
-    if (event.type === 'portal' && scene.phase === 'village') showPortal(scene, event.id);
+    if (scene.phase === 'village' && (event.type === 'enter' || event.type.startsWith('entry-')))
+        entryEvent(scene, event);
     if (event.type === 'touch-interaction' && scene.phase === 'village')
         scene.touchRing = { x: event.x, y: event.y, startedAtMs: performance.now() };
     if (event.type === 'suspended' && scene.phase === 'leaving')
@@ -163,6 +191,7 @@ async function startVillage(checkpoint) {
             return;
         }
         scene.host = host;
+        if (document.hidden) host.send({ type: 'visibility', visible: false });
         scene.camera = createVillageCamera(canvas);
         residentAppearance ??= prepareResidentAppearance(residents);
         scene.renderer = createRenderer(canvas, residentAppearance, map);
@@ -179,6 +208,7 @@ async function startVillage(checkpoint) {
             },
         });
         setCurrent(Object.assign(scene, { phase: 'village' }));
+        if (checkpoint) canvas.focus({ preventScroll: true });
         document.documentElement.dataset.simulationMode = host.mode;
         $('hint').innerHTML = uiHint;
         scene.frame = requestAnimationFrame((nowMs) => draw(scene, nowMs));
@@ -203,12 +233,8 @@ function stopAndExport(scene) {
             scene.cancelSuspend(new Error('Village worker is closed'));
     });
 }
-async function enterPortal() {
-    const scene = current;
-    if (scene.phase !== 'village' || !scene.portal) return;
-    const { portal } = scene;
+async function enterPortal(scene, portal) {
     setCurrent(Object.assign(scene, { phase: 'leaving' }));
-    portalPanel.hidden = true;
     teardownVillage(scene);
     try {
         scene.checkpoint = await stopAndExport(scene);
@@ -224,13 +250,7 @@ $('action').addEventListener('click', () => {
     const scene = current;
     if (scene.phase !== 'village') return;
     scene.host.send({ type: 'party', attached: scene.member === null });
-});
-$('cancel').addEventListener('click', () => {
-    if (current.phase === 'village') current.portal = null;
-    portalPanel.hidden = true;
-});
-$('enter').addEventListener('click', () => {
-    void enterPortal();
+    canvas.focus({ preventScroll: true });
 });
 function restoreVillage(scene) {
     if (current !== scene || scene.phase !== 'game') return;
