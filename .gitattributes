@@ -1,3 +1,4 @@
 vendor/*.js text eol=lf
+vendor/*.mjs text eol=lf
 src/integration/bridge.js text eol=lf
 src/integration/community.generated.js text eol=lf

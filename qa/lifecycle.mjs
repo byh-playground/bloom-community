@@ -99,7 +99,7 @@ try {
     await page.route(entry, (route) =>
         route.fulfill({
             contentType: 'text/html',
-            body: `<script type="module">await (${fixture})(${JSON.stringify(sdk)}, "${client}")</script><body>`,
+            body: `<script src="/bloom-community/vendor/browser-loader.js"></script><script type="module">await (${fixture})(${JSON.stringify(sdk)}, "${client}")</script><body>`,
         }),
     );
     async function visit(scenario) {

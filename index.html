@@ -5,7 +5,8 @@
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
         <title>BLOOM Community</title>
         <link rel="preload" as="fetch" href="./village/plaza.tmj" crossorigin />
-        <link rel="modulepreload" href="./src/main.js" />
+        <script data-gamekit-source src="./vendor/browser-loader.js"></script>
+        <link rel="modulepreload" data-plaza-entry href="./src/main.js" />
         <link rel="modulepreload" href="./vendor/rendering.js" />
         <link rel="modulepreload" href="./src/presentation/renderer.js" />
         <link rel="modulepreload" href="./src/integration/tiled.js" />
@@ -61,11 +62,12 @@
                     <button id="back" type="button">← 마을로</button>
                 </div>
             </section>
-            <span id="communityVersion">커뮤니티 v0.1.0</span>
+            <span id="communityVersion">커뮤니티 v0.1.1</span>
         </main>
         <script type="module">
             try {
-                await import('./src/main.js');
+                const entry = document.querySelector('link[data-plaza-entry]');
+                await globalThis.BloomGameLoader.importGame(entry.href);
             } catch (error) {
                 console.error(error);
                 document.getElementById('journeyStatus').textContent =

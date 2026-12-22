@@ -32,7 +32,7 @@ try {
         if (url.pathname === '/hall')
             return route.fulfill({
                 contentType: 'text/html',
-                body: `<head>${head}<script type="module">
+                body: `<head><script src="/browser-loader.generated.js"></script>${head}<script type="module">
                     import {bootCommunityGame} from '/bridge.js';
                     await bootCommunityGame({
                         actions:[{id:'solo',surface:'game'}],
@@ -44,10 +44,21 @@ try {
                     });
                 </script></head>`,
             });
-        if (['/bridge.js', '/community.generated.js'].includes(url.pathname))
+        if (
+            ['/bridge.js', '/community.generated.js', '/browser-loader.generated.js'].includes(
+                url.pathname,
+            )
+        )
             return route.fulfill({
                 contentType: 'text/javascript',
-                body: await readFile(new URL('../src/integration' + url.pathname, import.meta.url)),
+                body: await readFile(
+                    new URL(
+                        url.pathname === '/browser-loader.generated.js'
+                            ? '../vendor/browser-loader.js'
+                            : '../src/integration' + url.pathname,
+                        import.meta.url,
+                    ),
+                ),
             });
         if (url.pathname + url.search === entry)
             return route.fulfill({
