@@ -345,8 +345,10 @@ export function joinCommunity({ actions, showcase, prepare, activate }) {
         throw Error('Invalid Community client');
     // The showcase is part of the default SDK flow: entering the room starts
     // the demo loading, and the pad only reveals what is already prepared.
-    const demo = showcase === undefined ? null : createCommunityShowcase(showcase);
-    const advertised = demo ? [{ id: 'showcase', surface: 'panel' }, ...actions] : actions;
+    let demo = null;
+    const ensureDemo = () =>
+        (demo ??= showcase === undefined ? null : createCommunityShowcase(showcase));
+    const advertised = showcase ? [{ id: 'showcase', surface: 'panel' }, ...actions] : actions;
     const target = globalThis.parent,
         origin = location.origin,
         bootId = crypto.randomUUID();
@@ -386,7 +388,7 @@ export function joinCommunity({ actions, showcase, prepare, activate }) {
         });
         active = instance;
         try {
-            if (demo && data.action === 'showcase') demo.open(instance.connection);
+            if (showcase && data.action === 'showcase') ensureDemo().open(instance.connection);
             else {
                 if (data.surface === 'game') await demo?.dispose();
                 await activate(instance.connection);
@@ -413,7 +415,12 @@ export function joinCommunity({ actions, showcase, prepare, activate }) {
                 Promise.resolve()
                     .then(() => {
                         gameEntry();
-                        demo?.preload();
+                        try {
+                            ensureDemo()?.preload();
+                        } catch (error) {
+                            // A broken showcase must not block the game itself.
+                            console.error(error);
+                        }
                         return prepare?.(listeners.signal);
                     })
                     .then(
