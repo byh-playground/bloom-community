@@ -160,6 +160,19 @@ button {
 [hidden] {
     display: none !important;
 }
+/* A warmed game document boots its showcase at prepare time, while the panel
+   is still closed. The closed panel therefore keeps its opened layout size
+   and only loses paint and input: display:none would hand the iframe a 0x0
+   viewport and kill size-dependent boot code. The surface rules below apply
+   whether or not the panel is open, so the hidden size is the opened size. */
+#game[hidden] {
+    display: block !important;
+    visibility: hidden;
+    pointer-events: none;
+}
+#game[data-surface='panel'][hidden] {
+    display: grid !important;
+}
 @media (pointer: coarse) {
     #stick {
         display: block;
@@ -229,7 +242,7 @@ html[data-panel] #action {
     right: 18px;
     bottom: max(18px, env(safe-area-inset-bottom));
 }
-#game[data-surface='panel']:not([hidden]) {
+#game[data-surface='panel'] {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
     inset: 50% 18px auto auto;
@@ -269,7 +282,7 @@ html[data-panel] :is(#stick, #leaveRoom, #hint) {
     html[data-panel] #world {
         transform: translateY(-25dvh);
     }
-    #game[data-surface='panel']:not([hidden]),
+    #game[data-surface='panel'],
     html[data-panel='left'] #game[data-surface='panel'] {
         inset: auto 6px max(6px, env(safe-area-inset-bottom));
         transform: none;
@@ -311,7 +324,7 @@ html[data-room] #world:focus {
 
 /* Compact landscape devices use a side sheet and keep the central pad visible. */
 @media (orientation: landscape) and (max-height: 500px) {
-    #game[data-surface='panel']:not([hidden]) {
+    #game[data-surface='panel'] {
         inset: 5px 5px 5px auto;
         width: min(54vw, 460px);
         height: auto;
