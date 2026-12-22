@@ -1,4 +1,5 @@
-import './verify-sdk.mjs';
+import { build } from 'esbuild';
+import { bytes, files } from './verify-sdk.mjs';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -35,9 +36,18 @@ await mkdir(path, { recursive: true });
 if ((await readdir(path)).length) throw new Error('Destination must be empty');
 for (const name of ['index.html', 'style.css', 'src', 'vendor', 'village']) {
     await cp(join(root, name), join(path, name), {
+        filter: (file) => file !== join(root, 'vendor', 'browser-build.mjs'),
         recursive: true,
         errorOnExist: true,
         force: false,
     });
 }
+const { buildBrowserRelease, verifyBrowserRelease } = await import('../vendor/browser-build.mjs');
+await buildBrowserRelease({
+    outDir: path,
+    build,
+    loader: bytes[files.indexOf('browser-loader.js')].toString('utf8'),
+    external: ['vendor/simulation-host.js'],
+});
+await verifyBrowserRelease({ outDir: path });
 console.log('Community v' + version[1] + ' · GameKit ' + lock.tag);
