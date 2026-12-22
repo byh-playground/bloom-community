@@ -4,6 +4,7 @@
     "type": "module",
     "scripts": {
         "check:changed": "node tools/check-changed.mjs",
+        "check:sdk": "node tools/verify-sdk.mjs",
         "smoke:channel": "node tools/smoke-channel.mjs",
         "check:play": "node qa/village.mjs"
     },

@@ -21,7 +21,7 @@
 
 모든 게임의 `hd.json`에 `{ "id": "showcase", "name": "쇼케이스", "surface": "panel" }`을 등록합니다. 모든 인원 구간의 `actions`와 실내 장판에도 `showcase`가 있어야 합니다. 누락된 설정은 해당 장소에서만 입장을 차단합니다.
 
-`bootCommunityGame({actions,load,showcase})`는 패널 동작을 자동으로 등록하므로 `actions`에는 게임 실행 동작만 전달합니다. `showcase`에는 같은 출처의 실제 시연 주소 `src`, 제목 `title`, 조작 및 특징 문구 `tips`, 시연이 준비되었는지 확인하는 `ready(window)`와 필요한 경우 `start(window)`를 지정합니다. 시연은 일반 저장, 공개 매칭과 분리합니다. 방에 들어오는 준비 시점에 SDK가 시연 iframe 로딩을 시작하므로 장판을 밟으면 캡션·팁·포스터(`poster`, 선택)와 준비된 시연이 즉시 표시되고, 아직 로딩 중이면 시연이 뒤에서 채워집니다. 닫으면 시연만 멈추고 문서는 상주해 재열기가 즉시이며, 게임 시작 전에 해제합니다. 자체 패널이 있는 게임도 `joinCommunity({actions,showcase,activate})`로 같은 쇼케이스 흐름을 쓰고, `actions`에는 쇼케이스를 넣지 않습니다.
+`bootCommunityGame({actions,load,showcase})`는 패널 동작을 자동으로 등록하므로 `actions`에는 게임 실행 동작만 전달합니다. `showcase`에는 제목 `title`(`{ko,en}` 쌍)과 조작 및 특징 문구 `tips`, 필요한 경우 `start(window)`만 지정합니다. 시연 주소 `src` 기본값은 `./?showcaseDemo=1`이고 준비 판정은 시연 문서가 첫 실제 화면을 재생할 때 루트 요소에 세우는 `data-showcase-ready="1"` 플래그 하나로 통일하므로, 게임은 `src`·`ready`를 선언하지 않습니다. 다른 격리 시연 문서가 필요한 게임만 같은 출처의 `src`를 덮어씁니다. `actions`의 단일 소스는 게임 코드의 actions 선언이며, `hd.json`의 `actions`는 쇼케이스를 앞에 붙인 같은 목록이어야 하고 각 게임의 정합 검사가 이를 강제합니다. 시연은 일반 저장, 공개 매칭과 분리합니다. 방에 들어오는 준비 시점에 SDK가 시연 iframe 로딩을 시작하므로 장판을 밟으면 캡션·팁·포스터(`poster`, 선택)와 준비된 시연이 즉시 표시되고, 아직 로딩 중이면 시연이 뒤에서 채워집니다. 닫으면 시연만 멈추고 문서는 상주해 재열기가 즉시이며, 게임 시작 전에 해제합니다. 자체 패널이 있는 게임도 `joinCommunity({actions,showcase,activate})`로 같은 쇼케이스 흐름을 쓰고, `actions`에는 쇼케이스를 넣지 않습니다.
 
 ## 게임 측 파일
 
@@ -230,4 +230,10 @@ SDK v3의 `connection.sendSignal({from,to,message})`과 `connection.onSignal(lis
 - 전체 화면 게임은 `bootCommunityGame({actions,load,showcase})`를 사용합니다. 독립 실행은 `load(null, importGame)`, 커뮤니티는 장판 활성화 시점에만 `load(connection, importGame)`을 호출합니다. 패널과 게임을 함께 제공하는 문서는 `joinCommunity`에 `showcase`를 함께 전달해 같은 프리로드·즉시 표시 흐름을 사용합니다.
 - 두 명이 시작할 때 `connection.duel()`을 게임의 기존 GameKit 방 옵션에 병합합니다. 쌀콩팡과 장기모리는 일반 방, 블룸 발 배구는 동적 방의 연결 신호를 사용합니다. 인증된 두 좌석 외에는 전달하지 않고, 플레이 중에는 경기 입력을 마을 서버에 보내지 않습니다.
 - 다인 게임의 개인별 예약은 GameKit `openParty`와 `createPartyLobby`가 담당합니다. 게임이 시작 조건과 정원, 예약 및 취소 정책을 제공합니다.
-- SDK 원본은 `src/integration/bridge.js`와 GameKit 공식 배포 모듈 `community.generated.js`입니다. `sdk.lock.json`에 두 파일 해시와 GameKit 태그를 고정합니다. 수정 후 공식 태그의 manifest와 대조하고 해시를 갱신하세요. `node tools/install-sdk.mjs ../bloom-takraw/src/community` 등으로 두 파일과 lock을 게임에 함께 반영합니다. 해시 검사는 Pages 스테이징에도 적용됩니다.
+- SDK 원본은 `src/integration/bridge.js`와 GameKit 공식 배포 모듈 `community.generated.js`, `vendor/browser-loader.js`입니다. `sdk.lock.json`에 세 파일 해시와 GameKit 태그·dist 커밋을 고정합니다. 수동 복사·해시 편집은 하지 않습니다. 새 GameKit 태그로 올릴 때는 한 명령으로 dist 수신·manifest 대조·해시 계산·lock 생성·게임 설치·(바뀐 게임만) 버전 범프와 해시 자산 재생성까지 수행합니다.
+
+    ```sh
+    node tools/install-sdk.mjs --tag v0.69.16 --games ../bloom-soulmori ../rally-frontier ../bloom-takraw ../bloom-janggimori ../pinmori
+    ```
+
+    `--dry-run`은 바뀔 파일만 보고하고, `--no-bump`·`--no-regen`은 범프·재생성을 끕니다. 재생성은 각 게임에서 `npm ci`가 끝난 상태를 전제합니다. 고정된 SDK를 임의 디렉터리에 복사만 할 때는 기존처럼 `node tools/install-sdk.mjs ../bloom-takraw/src/community`를 씁니다. 해시 검사는 커뮤니티 스테이징·`check:changed`와 각 게임의 체크/빌드 진입점(`scripts/verify-community-sdk.mjs`, 장기모리는 `tools/`)에서 강제되며, 복사본을 손으로 고치면 실패합니다.
