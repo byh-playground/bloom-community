@@ -37,7 +37,8 @@ jobs:
               with:
                   path: ${{ runner.temp }}/community-pages
     channel:
-        needs: source
+        needs: [source, deploy]
+        if: always() && needs.source.result == 'success' && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
         uses: byh-playground/bloom-reference/.github/workflows/game-worker.yml@1745732e2c0229d8a7e2cc179de61b26eeddc318
         with:
             publish: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
@@ -60,7 +61,7 @@ jobs:
             CLOUDFLARE_API_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.CLOUDFLARE_API_TOKEN || '' }}
     deploy:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        needs: channel
+        needs: source
         runs-on: ubuntu-latest
         permissions:
             pages: write
