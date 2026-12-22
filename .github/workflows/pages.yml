@@ -26,6 +26,8 @@ jobs:
               with:
                   node-version: '26'
                   package-manager-cache: false
+            - name: Install locked browser builder
+              run: npm ci --ignore-scripts --no-audit --no-fund
             - id: channel
               run: node --input-type=module -e "import { CHANNEL_PROTOCOL } from './src/channel.js'; console.log('protocol=' + CHANNEL_PROTOCOL)" >> "$GITHUB_OUTPUT"
             - name: Verify pinned modules and stage runtime
