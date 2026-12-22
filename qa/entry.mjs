@@ -94,6 +94,21 @@ export async function waitStandby(p) {
         .waitFor({ state: 'attached', timeout: 15000 });
     assert.equal(await p.locator('#game iframe').count(), 1);
     assert.equal(await p.locator('#game iframe').isVisible(), false);
+    // The closed panel keeps its opened layout size so the showcase document
+    // prepared behind it never boots in a 0x0 viewport.
+    const closed = await p.locator('#game iframe').evaluate((frame) => ({
+        width: frame.clientWidth,
+        height: frame.clientHeight,
+        innerWidth: frame.contentWindow.innerWidth,
+        innerHeight: frame.contentWindow.innerHeight,
+        surface: frame.parentElement.dataset.surface,
+        inert: frame.parentElement.inert && frame.inert,
+    }));
+    assert.ok(closed.width > 0 && closed.height > 0, JSON.stringify(closed));
+    assert.equal(closed.innerWidth, closed.width);
+    assert.equal(closed.innerHeight, closed.height);
+    assert.equal(closed.surface, 'panel');
+    assert.equal(closed.inert, true);
 }
 
 // Serve only the client document. Each activation creates its own UI and
