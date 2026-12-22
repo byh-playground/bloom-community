@@ -29,6 +29,7 @@ const uiHint = $('hint').innerHTML;
 const entryHint = $('entryHint');
 const entryProgress = $('entryProgress');
 const gamePanel = $('game');
+gamePanel.inert = true;
 const debug = new URLSearchParams(location.search).has('debug');
 const shutdownTimeoutMs = 4500;
 
@@ -194,6 +195,7 @@ async function fail(scene, error) {
     if (activeLaunch?.scene === scene) {
         activeLaunch = null;
         gamePanel.hidden = true;
+        gamePanel.inert = true;
         document.documentElement.removeAttribute('data-panel');
         $('leaveRoom').disabled = false;
     }
@@ -701,24 +703,41 @@ $('action').addEventListener('click', () => {
 
 let activeLaunch;
 let warm;
+// The showcase demo boots when prepare() runs on room entry, before its pad
+// is stepped on, so a closed panel is laid out at the opened panel size
+// (style.css keeps that size while hidden) with the panel head already taking
+// its row. Opening a game surface re-lays the panel out full-screen in
+// openGame() before activate(), so both surfaces start at a real size.
+function layoutClosedPanel() {
+    gamePanel.dataset.surface = 'panel';
+    $('panelTitle').textContent = warm.portal.name + ' · 쇼케이스';
+    $('panelHead').hidden = false;
+    gamePanel.inert = true;
+}
 function discardFrame() {
     if (!warm) return;
     warm.bridge.close();
     warm.frame.remove();
     warm = null;
     delete gamePanel.dataset.bridge;
+    delete gamePanel.dataset.surface;
+    $('panelHead').hidden = true;
 }
 
 function ensureFrame(portal) {
-    if (warm?.portal === portal) return warm;
+    if (warm?.portal === portal) {
+        if (gamePanel.hidden) layoutClosedPanel();
+        return warm;
+    }
     discardFrame();
     const frame = document.createElement('iframe');
     frame.inert = true;
     frame.loading = 'eager';
     frame.title = portal.name;
     warm = { frame, portal };
-    bootFrame(warm);
+    if (gamePanel.hidden) layoutClosedPanel();
     gamePanel.append(frame);
+    bootFrame(warm);
     return warm;
 }
 
@@ -758,13 +777,18 @@ function restoreVillage(launch, completed = false) {
     $('game-retry').onclick = null;
     warm.frame.inert = true;
     delete gamePanel.dataset.action;
-    delete gamePanel.dataset.surface;
     gamePanel.hidden = true;
     document.documentElement.removeAttribute('data-panel');
     if (!scene.room) discardFrame();
-    else if (!completed || portal.surface === 'game') {
-        bootFrame(warm);
-        warm.bridge.prepare();
+    else {
+        // Keep the retained document at panel size: a completed panel stays
+        // on standby for instant reopening, and a rebooted document prepares
+        // its showcase before the pad is stepped on again.
+        layoutClosedPanel();
+        if (!completed || portal.surface === 'game') {
+            bootFrame(warm);
+            warm.bridge.prepare();
+        }
     }
     if (portal.surface === 'panel') {
         // The panel shifts the canvas with CSS. Removing a transform does not
@@ -799,6 +823,7 @@ function openGame(portal, scene, travel = null) {
     gamePanel.dataset.action = portal.id;
     $('panelTitle').textContent = frame.title;
     $('panelHead').hidden = !embedded;
+    gamePanel.inert = false;
     gamePanel.hidden = false;
     const party = travel ? { key: travel.key, slot: travel.slot, size: travel.size } : undefined;
     if (travel && gamePanel.dataset.bridge === 'failed') return restoreVillage(launch);
