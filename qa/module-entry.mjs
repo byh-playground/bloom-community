@@ -36,7 +36,7 @@ try {
                     import {bootCommunityGame} from '/bridge.js';
                     await bootCommunityGame({
                         actions:[{id:'solo',surface:'game'}],
-                        showcase:{ready:()=>true},
+                        showcase:{title:{ko:'샘플',en:'Sample'},tips:['Move']},
                         async load(connection, importGame) {
                             await importGame();
                             connection.ready();

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import './verify-sdk.mjs'; // SDK 원본 해시가 lock과 어긋나면 여기서 실패한다.
 
 const require = createRequire(import.meta.url);
 const base = process.env.BASE_SHA;
