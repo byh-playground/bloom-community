@@ -25,13 +25,21 @@ export function villageAtlas(portals, residents) {
     const page = { width: 512, height: 512 };
     return { ...page, layers: estimateTextureAtlasLayers(regions, page) };
 }
-function image(atlas, width, height, draw, filter = 'nearest') {
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const c = canvas.getContext('2d');
-    if (!c) throw new Error('Unable to prepare village artwork');
-    draw(c);
+// Baked label canvases depend only on their text and colours, so they are
+// cached across scene rebuilds (plaza <-> room). The cache is bounded by the
+// sign and seat-label vocabulary; uploads still happen per atlas.
+const canvasCache = new Map();
+function image(atlas, width, height, draw, filter = 'nearest', key = null) {
+    let canvas = key ? canvasCache.get(key) : null;
+    if (!canvas) {
+        canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const c = canvas.getContext('2d');
+        if (!c) throw new Error('Unable to prepare village artwork');
+        draw(c);
+        if (key) canvasCache.set(key, canvas);
+    }
     const region = atlas.allocate(width, height, { filter });
     atlas.upload(region, canvas);
     return region;
@@ -84,10 +92,17 @@ export function bakeVillage(atlas, residents, map) {
     const signs = map.portals.map((p) =>
         p.surface === 'ready'
             ? null
-            : image(atlas, signSize.width, signSize.height, (c) => {
-                  label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
-                  if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
-              }),
+            : image(
+                  atlas,
+                  signSize.width,
+                  signSize.height,
+                  (c) => {
+                      label(c, p.name, 72, 15, p.previewUrl ? '#fff1bc' : '#f7efd5', 14);
+                      if (!p.previewUrl) label(c, p.error || '준비 중', 72, 30, '#e1ece9', 11);
+                  },
+                  'nearest',
+                  `sign:${p.name}:${p.previewUrl ? 1 : p.error || ''}`,
+              ),
     );
     const ready = map.portals.some((p) => p.surface === 'ready')
         ? readyStyles.map((style) => ({
@@ -115,26 +130,63 @@ export function bakeVillage(atlas, residents, map) {
             rect(c, 0, 0, 128, 128, g);
         },
         'linear',
+        'halo',
     );
 
-    const people = residents.map((resident) => ({
-        label: image(atlas, residentLabelSize.width, residentLabelSize.height, (c) =>
-            label(c, resident.name, residentLabelSize.originX, 14, resident.color),
-        ),
-        cursors: [false, true].map((named) =>
-            image(atlas, cursorSize.width, cursorSize.height, (c) => pointer(c, resident, named)),
-        ),
-        keys: directions.map(({ key }) =>
-            [false, true].map((active) =>
-                image(atlas, keySize.width, keySize.height, (c) => {
-                    rect(c, 0, active ? 0 : 2, 12, 14, active ? resident.color : '#1a303b');
-                    c.font = 'bold 9px system-ui';
-                    c.textAlign = 'center';
-                    c.fillStyle = active ? '#102b34' : '#a5b8bb';
-                    c.fillText(key, 6, active ? 10 : 12);
-                }),
-            ),
-        ),
-    }));
-    return { signs, ready, halo, people };
+    // Seat labels are the bulk of the bake (24 sets). They are filled in
+    // batches across frames by the renderer so a scene rebuild does not pay
+    // every label upload in one task; entries stay undefined until baked.
+    const people = new Array(residents.length);
+    function bakePeople(from, to) {
+        for (let i = from; i < Math.min(to, residents.length); i++) {
+            if (people[i]) continue;
+            const resident = residents[i];
+            people[i] = {
+                label: image(
+                    atlas,
+                    residentLabelSize.width,
+                    residentLabelSize.height,
+                    (c) => label(c, resident.name, residentLabelSize.originX, 14, resident.color),
+                    'nearest',
+                    `label:${resident.name}:${resident.color}`,
+                ),
+                cursors: [false, true].map((named) =>
+                    image(
+                        atlas,
+                        cursorSize.width,
+                        cursorSize.height,
+                        (c) => pointer(c, resident, named),
+                        'nearest',
+                        `cursor:${resident.name}:${resident.color}:${named ? 1 : 0}`,
+                    ),
+                ),
+                keys: directions.map(({ key }) =>
+                    [false, true].map((active) =>
+                        image(
+                            atlas,
+                            keySize.width,
+                            keySize.height,
+                            (c) => {
+                                rect(
+                                    c,
+                                    0,
+                                    active ? 0 : 2,
+                                    12,
+                                    14,
+                                    active ? resident.color : '#1a303b',
+                                );
+                                c.font = 'bold 9px system-ui';
+                                c.textAlign = 'center';
+                                c.fillStyle = active ? '#102b34' : '#a5b8bb';
+                                c.fillText(key, 6, active ? 10 : 12);
+                            },
+                            'nearest',
+                            `key:${key}:${active ? resident.color : ''}`,
+                        ),
+                    ),
+                ),
+            };
+        }
+    }
+    return { signs, ready, halo, people, bakePeople };
 }

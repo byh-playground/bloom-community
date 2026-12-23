@@ -8994,6 +8994,17 @@ var VectorContext = class {
     }
     this._filter = v;
   }
+  // Hit flash의 명시 API. CSS filter 문자열을 직접 만지는 대신 이걸 쓴다.
+  // 기존 filter 경로는 호환을 위해 그대로 둔다. save/restore에 포함된다.
+  get whiteFlash() {
+    return this._filter === "brightness(0) invert(1)";
+  }
+  set whiteFlash(v) {
+    if (typeof v !== "boolean") {
+      throw new TypeError("whiteFlash must be boolean");
+    }
+    this._filter = v ? "brightness(0) invert(1)" : "none";
+  }
   get globalCompositeOperation() {
     return this._composite;
   }
@@ -14693,11 +14704,36 @@ precision highp float;
 uniform highp sampler2D u_scene;
 uniform float u_exposure;
 uniform int u_tone;
+uniform vec2 u_texel;
+uniform vec4 u_grade;
+uniform vec4 u_fx;
+uniform float u_paperScale;
 ${bloom ? "uniform highp sampler2D u_bloom; uniform float u_bloomIntensity;" : ""}
 in vec2 v_uv;
 out vec4 fragColor;
+vec3 scene(vec2 uv) {
+    return clamp(texture(u_scene, uv).rgb, 0.0, 65504.0);
+}
+float paperHash(vec2 cell) {
+    return fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+}
+float paperNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(paperHash(cell), paperHash(cell + vec2(1.0, 0.0)), u.x),
+               mix(paperHash(cell + vec2(0.0, 1.0)), paperHash(cell + vec2(1.0, 1.0)), u.x), u.y);
+}
 void main() {
-    vec3 c = clamp(texture(u_scene, v_uv).rgb, 0.0, 65504.0);
+    vec3 c;
+    if (u_fx.x > 0.0) {
+        // Chromatic aberration: three scene samples, radial offset reaching u_fx.x pixels at the edge.
+        // Only paid while the caller raises it (e.g. on hit); the neutral default keeps one sample.
+        vec2 offset = (v_uv - 0.5) * (2.0 * u_fx.x) * u_texel;
+        c = vec3(scene(v_uv + offset).r, scene(v_uv).g, scene(v_uv - offset).b);
+    } else {
+        c = scene(v_uv);
+    }
     ${bloom ? "c += clamp(texture(u_bloom, v_uv).rgb, 0.0, 65504.0) * u_bloomIntensity;" : ""}
     c *= u_exposure;
     if (u_tone == 1) {
@@ -14707,6 +14743,32 @@ void main() {
         c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
     }
     c = clamp(c, 0.0, 1.0);
+    // Display-referred grading after tone mapping: contrast, saturation, split tone.
+    c = clamp((c - 0.5) * u_grade.y + 0.5, 0.0, 1.0);
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(mix(vec3(luma), c, u_grade.x), 0.0, 1.0);
+    vec3 split = mix(vec3(0.92, 0.97, 1.08), vec3(1.06, 1.0, 0.92), luma);
+    c = clamp(c * mix(vec3(1.0), split, u_grade.z), 0.0, 1.0);
+    if (u_grade.w > 0.0) {
+        float aspect = u_texel.y / u_texel.x;
+        vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);
+        float r = length(p) / (0.5 * length(vec2(aspect, 1.0)));
+        c *= 1.0 - u_grade.w * smoothstep(0.65, 1.05, r);
+    }
+    if (u_fx.y > 0.0) {
+        float hash = fract(sin(dot(gl_FragCoord.xy + u_fx.z, vec2(12.9898, 78.233))) * 43758.5453);
+        c = clamp(c + (hash - 0.5) * u_fx.y, 0.0, 1.0);
+    }
+    if (u_fx.w > 0.0) {
+        // Paper texture overlay (opt-in, default 0): static screen-space value noise,
+        // two octaves plus stretched fiber streaks. It does not move with the world;
+        // it is a surface finish over flat vector color, not a world texture.
+        vec2 p = gl_FragCoord.xy * u_paperScale;
+        float grain = paperNoise(p * 0.32) * 0.62 + paperNoise(p * 1.35) * 0.38;
+        float fiber = paperNoise(vec2(p.x * 0.07, p.y * 1.9));
+        float m = (grain - 0.5) * 0.17 + (fiber - 0.5) * 0.07;
+        c = clamp(c * (1.0 + m * u_fx.w) + m * u_fx.w * 0.22, 0.0, 1.0);
+    }
     vec3 encoded = mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lessThanEqual(c, vec3(0.0031308)));
     fragColor = vec4(encoded, 1.0);
 }
@@ -14756,11 +14818,29 @@ var PostProcess2D = class {
       this.target = device.createRenderTarget(width, height, { format: hdr ? "rgba16f" : "rgba" });
       this.buffer = device.createVertexBuffer({ capacityBytes: QUAD.byteLength });
       device.uploadVertices(this.buffer, QUAD);
+      this.texel = [1 / width, 1 / height];
+      this.grainSeed = 0;
       this.resolveCommand = this._command(
         resolveFragment(false),
-        { u_scene: "1i", u_exposure: "1f", u_tone: "1i" },
+        {
+          u_scene: "1i",
+          u_exposure: "1f",
+          u_tone: "1i",
+          u_texel: "2fv",
+          u_grade: "4fv",
+          u_fx: "4fv",
+          u_paperScale: "1f"
+        },
         [this.target],
-        { u_scene: 0, u_exposure: 1, u_tone: 0 }
+        {
+          u_scene: 0,
+          u_exposure: 1,
+          u_tone: 0,
+          u_texel: this.texel,
+          u_grade: [1, 1, 0, 0],
+          u_fx: [0, 0, 0, 0],
+          u_paperScale: 1
+        }
       );
       if (bloomScale) {
         const W = Math.max(1, Math.ceil(width * bloomScale)), H = Math.max(1, Math.ceil(height * bloomScale));
@@ -14780,9 +14860,29 @@ var PostProcess2D = class {
         this.vertical = [0, 1 / H];
         this.bloomCommand = this._command(
           resolveFragment(true),
-          { u_scene: "1i", u_exposure: "1f", u_tone: "1i", u_bloom: "1i", u_bloomIntensity: "1f" },
+          {
+            u_scene: "1i",
+            u_exposure: "1f",
+            u_tone: "1i",
+            u_texel: "2fv",
+            u_grade: "4fv",
+            u_fx: "4fv",
+            u_paperScale: "1f",
+            u_bloom: "1i",
+            u_bloomIntensity: "1f"
+          },
           [this.target, this.bloomA],
-          { u_scene: 0, u_exposure: 1, u_tone: 0, u_bloom: 1, u_bloomIntensity: 0 }
+          {
+            u_scene: 0,
+            u_exposure: 1,
+            u_tone: 0,
+            u_texel: this.texel,
+            u_grade: [1, 1, 0, 0],
+            u_fx: [0, 0, 0, 0],
+            u_paperScale: 1,
+            u_bloom: 1,
+            u_bloomIntensity: 0
+          }
         );
       }
     } catch (error) {
@@ -14814,11 +14914,35 @@ var PostProcess2D = class {
    * Resolve the already-rendered opaque scene to the default framebuffer, then draw unlit UI.
    * Caller must unbind the scene and flush scene-specific work first. Exposure is a linear multiplier.
    * Bloom threshold/knee apply before exposure. Intensity=0 skips all three bloom passes and its sample.
+   * Grading options are display-referred and default to neutral: vignette 0..1 darkens corners,
+   * chromaticAberration is a radial pixel offset at the screen edge (raise briefly on hit, else 0),
+   * saturation/contrast are multipliers around 1, splitTone 0..1 tints shadows cool and highlights
+   * warm, grain 0..1 adds animated hash noise, paperTexture 0..1 adds a static
+   * screen-space paper overlay (opt-in only; every preset keeps it 0, and 0 skips
+   * the branch so it costs no pass and no sample). paperScale multiplies the
+   * pattern frequency in backing pixels; pass 1/dpr to keep a constant CSS size.
+   * A quality preset object from
+   * resolveVisualFloorPreset can be passed directly; unknown keys are ignored.
    * PERF: always one full-resolution sRGB pass; optional bloom adds exactly 3 scaled draws
    * (4 + 5 + 5 samples per scaled pixel), plus one bloom sample per output pixel.
+   * Grading adds no pass; chromaticAberration > 0 raises scene samples from 1 to 3 for that frame.
    * Cost is independent of sprite/light counts; actual GPU time depends on resolution/device.
    */
-  resolve({ exposure = 1, toneMapping = "none", bloomIntensity = 0, bloomThreshold = 1, bloomKnee = 0.5 } = {}) {
+  resolve({
+    exposure = 1,
+    toneMapping = "none",
+    bloomIntensity = 0,
+    bloomThreshold = 1,
+    bloomKnee = 0.5,
+    vignette = 0,
+    chromaticAberration = 0,
+    saturation = 1,
+    contrast = 1,
+    splitTone = 0,
+    grain = 0,
+    paperTexture = 0,
+    paperScale = 1
+  } = {}) {
     const DEVICE = this.device;
     if (this.disposed || DEVICE.state !== "ready" || !DEVICE.active || DEVICE.activeRenderTarget) {
       throw new Error("Resolve requires a live active frame with the default framebuffer bound");
@@ -14833,6 +14957,14 @@ var PostProcess2D = class {
     range2(bloomIntensity, 0, 16, "bloomIntensity");
     range2(bloomThreshold, 0, 65504, "bloomThreshold");
     range2(bloomKnee, 0, 65504, "bloomKnee");
+    range2(vignette, 0, 1, "vignette");
+    range2(chromaticAberration, 0, 64, "chromaticAberration");
+    range2(saturation, 0, 4, "saturation");
+    range2(contrast, 0, 4, "contrast");
+    range2(splitTone, 0, 1, "splitTone");
+    range2(grain, 0, 1, "grain");
+    range2(paperTexture, 0, 1, "paperTexture");
+    range2(paperScale, 0.05, 8, "paperScale");
     if (bloomIntensity > 0 && (!this.bloomA || !this.bloomB || !DEVICE.isRenderTargetAvailable(this.bloomA) || !DEVICE.isRenderTargetAvailable(this.bloomB))) {
       throw new Error("Bloom targets must be available and prepared before the frame");
     }
@@ -14857,6 +14989,19 @@ var PostProcess2D = class {
     }
     command.uniforms.u_exposure = exposure;
     command.uniforms.u_tone = TONES[toneMapping];
+    const GRADE = command.uniforms.u_grade, FX = command.uniforms.u_fx;
+    GRADE[0] = saturation;
+    GRADE[1] = contrast;
+    GRADE[2] = splitTone;
+    GRADE[3] = vignette;
+    FX[0] = chromaticAberration;
+    FX[1] = grain;
+    FX[3] = paperTexture;
+    command.uniforms.u_paperScale = paperScale;
+    if (grain > 0) {
+      this.grainSeed = (this.grainSeed + 1) % 1024;
+      FX[2] = this.grainSeed;
+    }
     DEVICE.draw(command);
     return bloomIntensity > 0 ? 4 : 1;
   }
@@ -14881,6 +15026,107 @@ var PostProcess2D = class {
     }
   }
 };
+
+// modules/rendering/visual-floor-presets.js
+var VISUAL_FLOOR_QUALITY_PRESETS = Object.freeze({
+  low: Object.freeze({
+    tier: "low",
+    hdr: false,
+    bloomScale: 0,
+    bloomIntensity: 0,
+    bloomThreshold: 1,
+    bloomKnee: 0.5,
+    exposure: 1,
+    toneMapping: "filmic",
+    vignette: 0.18,
+    chromaticAberration: 0,
+    saturation: 1,
+    contrast: 1,
+    splitTone: 0,
+    grain: 0,
+    paperTexture: 0,
+    maxDpr: 1.5,
+    particleLimit: 500,
+    trailLimit: 8,
+    shadowLimit: 128
+  }),
+  med: Object.freeze({
+    tier: "med",
+    hdr: true,
+    bloomScale: 0.25,
+    bloomIntensity: 0.35,
+    bloomThreshold: 1,
+    bloomKnee: 0.5,
+    exposure: 1,
+    toneMapping: "filmic",
+    vignette: 0.22,
+    chromaticAberration: 0,
+    saturation: 1,
+    contrast: 1,
+    splitTone: 0,
+    grain: 0,
+    paperTexture: 0,
+    maxDpr: 2,
+    particleLimit: 2e3,
+    trailLimit: 24,
+    shadowLimit: 256
+  }),
+  high: Object.freeze({
+    tier: "high",
+    hdr: true,
+    bloomScale: 0.5,
+    bloomIntensity: 0.35,
+    bloomThreshold: 1,
+    bloomKnee: 0.5,
+    exposure: 1,
+    toneMapping: "filmic",
+    vignette: 0.22,
+    chromaticAberration: 0,
+    saturation: 1,
+    contrast: 1,
+    splitTone: 0,
+    grain: 0.015,
+    paperTexture: 0,
+    maxDpr: 2,
+    particleLimit: 6e3,
+    trailLimit: 64,
+    shadowLimit: 512
+  })
+});
+var MAX_HIGH_BACKING_PIXELS = 25e5;
+function resolveVisualFloorPreset(device, { tier = "med", width, height, devicePixelRatio = 1, overrides } = {}) {
+  if (!Object.hasOwn(VISUAL_FLOOR_QUALITY_PRESETS, tier)) {
+    throw new TypeError("Unknown visual floor quality tier: " + tier);
+  }
+  if (!Number.isFinite(devicePixelRatio) || devicePixelRatio <= 0) {
+    throw new RangeError("devicePixelRatio is out of range");
+  }
+  const HDR_SUPPORTED = Boolean(device?.halfFloatRenderTargetsSupported) && (device?.maxTextures ?? 0) >= 2;
+  let effective = tier;
+  if (effective !== "low" && !HDR_SUPPORTED) {
+    effective = "low";
+  }
+  if (effective === "high" && Number.isFinite(width) && Number.isFinite(height)) {
+    const DPR = Math.min(devicePixelRatio, VISUAL_FLOOR_QUALITY_PRESETS.high.maxDpr);
+    if (width * height * DPR * DPR > MAX_HIGH_BACKING_PIXELS) {
+      effective = "med";
+    }
+  }
+  const PRESET = { ...VISUAL_FLOOR_QUALITY_PRESETS[effective], ...overrides ?? {} };
+  PRESET.tier = effective;
+  PRESET.requestedTier = tier;
+  if (!HDR_SUPPORTED && PRESET.hdr) {
+    PRESET.hdr = false;
+    PRESET.bloomScale = 0;
+    PRESET.bloomIntensity = 0;
+  }
+  if (!PRESET.hdr) {
+    PRESET.bloomScale = 0;
+    PRESET.bloomIntensity = 0;
+  }
+  PRESET.dpr = Math.min(devicePixelRatio, PRESET.maxDpr);
+  return PRESET;
+}
 export {
   FontAssetLoader,
   GlyphAtlas,
@@ -14892,6 +15138,7 @@ export {
   PrimitivePainter,
   TextureAtlasArray,
   VECTOR_RENDERER_ATLAS_REGIONS,
+  VISUAL_FLOOR_QUALITY_PRESETS,
   VectorContext,
   VectorRenderer,
   WebGLDevice,
@@ -14901,5 +15148,6 @@ export {
   createSpriteAnimation,
   estimateTextureAtlasLayers,
   hasOpaqueCoverage,
-  loadPbrMaps
+  loadPbrMaps,
+  resolveVisualFloorPreset
 };

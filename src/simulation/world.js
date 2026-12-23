@@ -275,7 +275,9 @@ export class VillagePlayer {
     }
 
     // A click gives an explicit destination. With direct controls only warm a
-    // door in the immediate path, never every nearby building.
+    // door in the immediate path, never every nearby building. The corridor
+    // reaches two seconds ahead so preparation boots while walking instead
+    // of stacking onto room entry.
     #updateApproach(events, player, marker) {
         let entry;
         if (this.#visible && !this.#map.bounds) {
@@ -288,7 +290,7 @@ export class VillagePlayer {
                     const lateral = Math.abs(dx * player.fy - dy * player.fx);
                     return (
                         ahead > 0 &&
-                        ahead <= village.speedPxPerSecond &&
+                        ahead <= village.speedPxPerSecond * 2 &&
                         lateral <=
                             (door.width * Math.abs(player.fy) + door.height * Math.abs(player.fx)) /
                                 2

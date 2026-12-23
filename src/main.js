@@ -277,8 +277,14 @@ function onVillageEvent(scene, event) {
     if (event.type === 'destination') scene.destination = event.point;
     if (event.type === 'approach' && !scene.room && scene.phase === 'village') {
         const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
-        if (portal && !document.hidden) ensureFrame(portal);
-        else discardFrame();
+        if (portal && !document.hidden) {
+            // Prepare on approach, not on room entry: the game document and
+            // its showcase demo boot while the player is still walking, so
+            // their load peak does not stack onto the room renderer rebuild.
+            // The demo pauses itself once ready, so early preparation does
+            // not leave it running in the plaza.
+            ensureFrame(portal).bridge.prepare();
+        } else scheduleDiscardFrame();
     }
     if (event.type === 'party') {
         if (scene.phase === 'village' && event.member !== null && event.member !== scene.member)
@@ -703,6 +709,21 @@ $('action').addEventListener('click', () => {
 
 let activeLaunch;
 let warm;
+let warmDiscardTimer;
+// One warm slot only, so at most one prepared game document (plus its paused
+// demo) stays resident. The grace keeps a door the player just stepped away
+// from from rebooting on the way back; another approach replaces it at once
+// and a hidden tab or leaving the room discards it immediately.
+const warmGraceMs = debug
+    ? Number(new URLSearchParams(location.search).get('warmGraceMs')) || 12000
+    : 12000;
+function scheduleDiscardFrame() {
+    if (!warm || warmDiscardTimer) return;
+    warmDiscardTimer = setTimeout(() => {
+        warmDiscardTimer = null;
+        if (!current.room && !activeLaunch) discardFrame();
+    }, warmGraceMs);
+}
 // The showcase demo boots when prepare() runs on room entry, before its pad
 // is stepped on, so a closed panel is laid out at the opened panel size
 // (style.css keeps that size while hidden) with the panel head already taking
@@ -715,6 +736,8 @@ function layoutClosedPanel() {
     gamePanel.inert = true;
 }
 function discardFrame() {
+    clearTimeout(warmDiscardTimer);
+    warmDiscardTimer = null;
     if (!warm) return;
     warm.bridge.close();
     warm.frame.remove();
@@ -725,8 +748,13 @@ function discardFrame() {
 }
 
 function ensureFrame(portal) {
+    clearTimeout(warmDiscardTimer);
+    warmDiscardTimer = null;
     if (warm?.portal === portal) {
         if (gamePanel.hidden) layoutClosedPanel();
+        // A preparation that failed during approach must not stick: reboot
+        // the retained document so entry retries from a clean boot.
+        if (!activeLaunch && gamePanel.dataset.bridge === 'failed') bootFrame(warm);
         return warm;
     }
     discardFrame();
