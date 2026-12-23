@@ -1,7 +1,7 @@
 {
-    "version": "0.69.13",
-    "tag": "v0.69.13",
-    "distCommit": "ddfebb733f25deef315403b9f8cc1e58c1b25ead",
+    "version": "0.70.1",
+    "tag": "v0.70.1",
+    "distCommit": "105f5c41c89aefa462d7ba1d36b5de7ef2e268bd",
     "modules": [
         {
             "file": "audio.js",
@@ -25,7 +25,7 @@
         },
         {
             "file": "rendering.js",
-            "sha256": "8a3e7e614f6be4206d15a4b04e0557f3625ef7f2e28d303087bb9fe71bb76066"
+            "sha256": "a9fe366d51f6f19afb8cc84009354ac006b4812b30b1eede47d8e801df281526"
         },
         {
             "file": "simloop.js",
@@ -45,7 +45,7 @@
         },
         {
             "file": "multiplayer.js",
-            "sha256": "9f32bfe0faad7ad5307a39c4b7d31dde8fcdea7f14e8406e71b3da10f3c1f797"
+            "sha256": "6da02c3c66bb5791f5a45bf389d4ffd3340ead3a6447a605d00308e074d0f79e"
         },
         {
             "file": "game-server.js",
@@ -53,11 +53,11 @@
         },
         {
             "file": "browser-loader.js",
-            "sha256": "540affc4451baf3f5722852902dc31390dd172005f57ecab62bf6c7dd3195794"
+            "sha256": "320fade04dafff2bcb923047563bdc034e7ffc115bfc390d02ad10228ee99d9e"
         },
         {
             "file": "browser-build.mjs",
-            "sha256": "7931ea238a81ec75ea2a87ff82c44d2037ef343e685d20466c8de7669ba8a340"
+            "sha256": "f9956035f57acd96e9df4af19487e93d3189faa1906289bc43be1d0f3f92b9b3"
         }
     ]
 }
