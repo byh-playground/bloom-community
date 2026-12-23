@@ -160,7 +160,7 @@ button {
 [hidden] {
     display: none !important;
 }
-/* A warmed game document boots its showcase at prepare time, while the panel
+/* A prepared game document boots its showcase behind the loading gate, while the panel
    is still closed. The closed panel therefore keeps its opened layout size
    and only loses paint and input: display:none would hand the iframe a 0x0
    viewport and kill size-dependent boot code. The surface rules below apply
@@ -421,6 +421,13 @@ html[data-room] #world:focus {
 }
 #journey #retry {
     position: static;
+}
+#journeyActions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-top: 8px;
 }
 #journey[hidden] ~ #world {
     animation: reveal 0.15s ease-out;

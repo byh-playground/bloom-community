@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { choosePad, enterHall, verifyHallReturn, waitRoom } from './entry.mjs';
+import {
+    approachDoor,
+    choosePad,
+    enterHall,
+    verifyHallReturn,
+    waitRoom,
+    waitStandby,
+} from './entry.mjs';
 
 const address = process.argv[2];
 if (!address) throw Error('Usage: node qa/lifecycle.mjs http://127.0.0.1:PORT/bloom-community/');
@@ -106,12 +113,29 @@ try {
         client = scenario;
         await page.goto(address + '?debug=1');
         await waitRoom(page, null);
-        const standby = scenario === 'unsupported';
-        await enterHall(page, { standby });
-        if (!standby)
-            await page.locator('#game[hidden][data-bridge=failed]').waitFor({ state: 'attached' });
+        await enterHall(page);
         frame = await page.locator('#game[hidden] iframe').elementHandle();
         documentId = await body.getAttribute('data-document-id');
+    }
+    // A document that fails preparation never enters the room: the loading
+    // gate shows the failure with retry and plaza-return buttons instead.
+    async function visitGateFailure(scenario, reason) {
+        client = scenario;
+        await page.goto(address + '?debug=1');
+        await waitRoom(page, null);
+        assert.equal(await page.locator('#game iframe').count(), 0);
+        await approachDoor(page);
+        await page.locator('#journeyActions').waitFor();
+        assert.match(await page.locator('#journeyStatus').innerText(), reason);
+        assert.equal(await page.locator('html').getAttribute('data-scene'), 'loading');
+        client = 'normal';
+        await page.locator('#journeyRetry').click();
+        await waitRoom(page, 'soulmori');
+        await page.keyboard.up('w');
+        await waitStandby(page);
+        assert.equal(await body.getAttribute('data-prepared'), '1');
+        assert.deepEqual(errors, []);
+        console.log('PASS gate failure:', scenario);
     }
     async function launch(scenario, pad = 'solo') {
         await body.evaluate((el, value) => (el.dataset.scenario = value), scenario);
@@ -143,16 +167,19 @@ try {
         ['prepare-error', /준비하지 못/],
         ['missing-entry', /준비하지 못/],
         ['duplicate-entry', /준비하지 못/],
-        ['unsupported', /지원하지 않/],
     ]) {
-        await visit(scenario);
+        await visitGateFailure(scenario, reason);
+    }
+    {
+        // Unsupported actions only fail at activation, inside the room.
+        await visit('unsupported');
         await choosePad(page, 'solo');
         await state('failed');
-        assert.match(await page.locator('#game-status').innerText(), reason);
+        assert.match(await page.locator('#game-status').innerText(), /지원하지 않/);
         assert.equal(await body.getAttribute('data-action'), null);
         client = 'normal';
         await back.click();
-        await returned(scenario);
+        await returned('unsupported');
     }
     const launches = new Set();
     for (const id of ['showcase', 'equipment', 'showcase']) {

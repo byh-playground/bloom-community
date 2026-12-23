@@ -118,7 +118,6 @@ export class VillagePlayer {
     #visible = true;
     #path = [];
     #marker = null;
-    #approach;
 
     constructor(map, checkpoint, state) {
         this.#map = map;
@@ -133,7 +132,6 @@ export class VillagePlayer {
             this.#visible = state.visible;
             this.#path = state.path.map((point) => ({ ...point }));
             this.#marker = this.#path.at(-1) ?? null;
-            this.#approach = state.approach ?? undefined;
             this.#lockedDoor = this.#map.entrances.find((entry) => entry.id === state.lockedDoor);
         } else if (checkpoint) this.#lockedDoor = this.#doorAtPlayer();
     }
@@ -147,7 +145,6 @@ export class VillagePlayer {
             entryTicks: this.#entryTicks,
             visible: this.#visible,
             path: this.#path.map((point) => ({ ...point })),
-            approach: this.#approach ?? null,
             lockedDoor: this.#lockedDoor?.id ?? null,
         };
     }
@@ -274,37 +271,6 @@ export class VillagePlayer {
         return events;
     }
 
-    // A click gives an explicit destination. With direct controls only warm a
-    // door in the immediate path, never every nearby building. The corridor
-    // reaches two seconds ahead so preparation boots while walking instead
-    // of stacking onto room entry.
-    #updateApproach(events, player, marker) {
-        let entry;
-        if (this.#visible && !this.#map.bounds) {
-            entry = marker?.portalId ?? this.#doorAtPlayer()?.id;
-            if (!entry && !marker && (player.dx || player.dy)) {
-                entry = this.#map.entrances.find(({ door }) => {
-                    const dx = door.x + door.width / 2 - player.x;
-                    const dy = door.y + door.height / 2 - player.y;
-                    const ahead = dx * player.fx + dy * player.fy;
-                    const lateral = Math.abs(dx * player.fy - dy * player.fx);
-                    return (
-                        ahead > 0 &&
-                        ahead <= village.speedPxPerSecond * 2 &&
-                        lateral <=
-                            (door.width * Math.abs(player.fy) + door.height * Math.abs(player.fx)) /
-                                2
-                    );
-                })?.id;
-            }
-        }
-        if (entry === this.#lockedDoor?.id) entry = undefined;
-        if (entry !== this.#approach) {
-            this.#approach = entry;
-            events.push({ type: 'approach', id: entry });
-        }
-    }
-
     advance(clock, leader, canJoin = () => true) {
         const events = this.#takeActions(canJoin);
         const distance = (village.speedPxPerSecond * clock.stepMs) / 1000;
@@ -349,7 +315,6 @@ export class VillagePlayer {
         // Following a partner is not consent to open a game on this device.
         if (following && (oldX !== player.x || oldY !== player.y))
             this.#lockedDoor = this.#doorAtPlayer();
-        this.#updateApproach(events, player, marker);
         this.#advanceEntry(events, clock, player.x !== oldX || player.y !== oldY);
         return events;
     }

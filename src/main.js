@@ -12,7 +12,7 @@ import { createInput } from './input.js';
 import { createPoseView } from './presentation/poses.js';
 import { createVillageCamera } from './presentation/camera.js';
 import { createVillageSound } from './presentation/sound.js';
-import { createRenderer } from './presentation/renderer.js';
+import { createRenderer, restoreRendererContext } from './presentation/renderer.js';
 import { createVillageSession } from './network/session.js';
 import { createPlazaLink } from './network/plaza-link.js';
 import { AVATAR_CATALOG } from './presentation/avatar-catalog.js';
@@ -32,10 +32,21 @@ const gamePanel = $('game');
 gamePanel.inert = true;
 const debug = new URLSearchParams(location.search).has('debug');
 const shutdownTimeoutMs = 4500;
+const maxConsecutiveDrawFailures = 5;
 
 // Only the active lifecycle object holds a host and renderer. A checkpoint is
 // opaque transit data between Worker instances, not a second world or save.
 let current = { phase: 'idle' };
+canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    const scene = current;
+    // Renderer dispose loses the context on purpose while a game runs;
+    // only a live scene losing it needs the fail/retry recovery path.
+    if (!scene.renderer || !['village', 'loading'].includes(scene.phase)) return;
+    const error = new Error('화면 그래픽이 중단됐어요. 다시 시도해 주세요.');
+    error.code = 'context-lost';
+    void fail(scene, error);
+});
 let residentAppearance, session, hall;
 function selfSeat() {
     const roster = session?.roster;
@@ -58,7 +69,7 @@ function openSession() {
         onTravel(packet) {
             if (packet.type !== 'game-signal') return hall.receive(packet);
             if (packet.roomId === hall.state?.roomId && activeLaunch?.trip?.key === packet.key)
-                warm.bridge.signal(packet.packet);
+                slot?.bridge.signal(packet.packet);
         },
         onDisconnect() {
             cancelTravel();
@@ -178,7 +189,9 @@ function teardownVillage(scene) {
     hideEntry();
     cancelAnimationFrame(scene.frame);
     scene.input?.dispose();
+    scene.input = null;
     scene.renderer?.dispose();
+    scene.renderer = null;
     scene.camera?.close();
     void scene.sound?.dispose();
 }
@@ -191,6 +204,7 @@ async function fail(scene, error) {
         session = null;
     }
     journey.hidden = true;
+    $('journeyActions').hidden = true;
     canvas.removeAttribute('aria-busy');
     if (activeLaunch?.scene === scene) {
         activeLaunch = null;
@@ -201,11 +215,12 @@ async function fail(scene, error) {
     }
     discardFrame();
     setCurrent({ phase: 'failed', checkpoint: scene.checkpoint, room: scene.room });
-    $('hint').textContent = scene.room
-        ? '실내를 열지 못했어요. 다시 시도하거나 광장으로 돌아가세요.'
-        : error.code && typeof error.code === 'string'
-          ? error.message
-          : '마을을 열지 못했어요. 다시 시도해 주세요.';
+    $('hint').textContent =
+        error.code && typeof error.code === 'string'
+            ? error.message
+            : scene.room
+              ? '실내를 열지 못했어요. 다시 시도하거나 광장으로 돌아가세요.'
+              : '마을을 열지 못했어요. 다시 시도해 주세요.';
     delete document.documentElement.dataset.simulationMode;
     teardownVillage(scene);
     await scene.host?.close();
@@ -248,7 +263,6 @@ function entryEvent(scene, event) {
 document.addEventListener('visibilitychange', () => {
     if (current.phase !== 'village') return;
     if (document.hidden) {
-        if (!current.room) discardFrame();
         hideEntry();
         current.prepared = null;
     }
@@ -265,7 +279,7 @@ function onVillageEvent(scene, event) {
             .filter((s) => s.controlSeat !== session.roster?.you)
             .sort((a, b) => a.index - b.index);
         scene.people = multiplayerAppearance(residentAppearance, others);
-        scene.renderer.setResidents(scene.people);
+        scene.renderer?.setResidents(scene.people);
         scene.poses = createPoseView(scene.people, event.revision);
         scene.lastInput = null;
         return;
@@ -275,17 +289,6 @@ function onVillageEvent(scene, event) {
         return;
     }
     if (event.type === 'destination') scene.destination = event.point;
-    if (event.type === 'approach' && !scene.room && scene.phase === 'village') {
-        const portal = scene.portals.find((item) => item.id === event.id && item.previewUrl);
-        if (portal && !document.hidden) {
-            // Prepare on approach, not on room entry: the game document and
-            // its showcase demo boot while the player is still walking, so
-            // their load peak does not stack onto the room renderer rebuild.
-            // The demo pauses itself once ready, so early preparation does
-            // not leave it running in the plaza.
-            ensureFrame(portal).bridge.prepare();
-        } else scheduleDiscardFrame();
-    }
     if (event.type === 'party') {
         if (scene.phase === 'village' && event.member !== null && event.member !== scene.member)
             scene.sound?.play('join');
@@ -335,7 +338,10 @@ function draw(scene, nowMs) {
         if (scene.poses.tick >= 0) {
             const view = scene.poses.frame(nowMs);
             const player = view.sample(residents[0].id, 0);
-            if (!player) return;
+            if (!player) {
+                scene.drawFailures = 0;
+                return;
+            }
             scene.camera.follow(player, nowMs);
             const stats = scene.renderer.draw(view, scene.member, scene.camera.viewport, {
                 pointerType,
@@ -349,6 +355,7 @@ function draw(scene, nowMs) {
             if (stats && !scene.presented) {
                 scene.presented = true;
                 journey.hidden = true;
+                $('journeyActions').hidden = true;
                 canvas.removeAttribute('aria-busy');
             }
             if (debug && stats) {
@@ -406,8 +413,14 @@ function draw(scene, nowMs) {
                 });
             }
         }
+        scene.drawFailures = 0;
     } catch (error) {
-        void fail(scene, error);
+        // The next frame is already scheduled: a transient exception retries
+        // there instead of ending the scene. Only a persistent failure
+        // reaches the fail UI.
+        scene.drawFailures = (scene.drawFailures ?? 0) + 1;
+        if (scene.drawFailures >= maxConsecutiveDrawFailures) void fail(scene, error);
+        else console.error(error);
     }
 }
 function attachInput(scene) {
@@ -421,16 +434,37 @@ function attachInput(scene) {
         },
     });
 }
-async function startVillage(checkpoint, room = null) {
+function showJourney(title, status, returning = false) {
+    journey.hidden = false;
+    journey.toggleAttribute('data-returning', returning);
+    $('journeyTitle').textContent = title;
+    $('journeyStatus').textContent = status;
+    $('journeyActions').hidden = true;
+    canvas.setAttribute('aria-busy', 'true');
+}
+async function startVillage(checkpoint, room = null, { reboot = false } = {}) {
     const scene = { phase: 'loading', room, checkpoint, member: null, frame: 0 };
     setCurrent(scene);
-    canvas.setAttribute('aria-busy', 'true');
-    journey.hidden = false;
-    journey.toggleAttribute('data-returning', !!checkpoint || !!room);
-    $('journeyTitle').textContent = room?.portal.name ?? '별빛 광장';
-    $('journeyStatus').textContent = room ? '실내를 불러오는 중…' : '광장을 불러오는 중…';
+    showJourney(
+        room?.portal.name ?? '별빛 광장',
+        room ? room.portal.name + ' 불러오는 중…' : '광장을 불러오는 중…',
+        !!checkpoint || !!room,
+    );
     try {
-        if (room) ensureFrame(room.portal).bridge.prepare();
+        if (room) {
+            // Building-entry loading gate: the game document and its showcase
+            // boot behind the journey screen, and the room is only built once
+            // preparation settles, so no load peak lands inside the room.
+            const prepared = await prepareSlot(room.portal, reboot);
+            if (current !== scene) return;
+            if (prepared === 'failed') {
+                scene.gateFailure = true;
+                $('journeyActions').hidden = false;
+                canvas.removeAttribute('aria-busy');
+                return;
+            }
+            $('journeyStatus').textContent = '실내를 불러오는 중…';
+        }
         if (room && !room.interior) {
             const pending = room.pending;
             delete room.pending;
@@ -486,6 +520,11 @@ async function startVillage(checkpoint, room = null) {
         scene.camera = createVillageCamera(canvas, map.bounds);
         residentAppearance ??= prepareResidentAppearance(residents);
         scene.people = residentAppearance;
+        await restoreRendererContext(canvas);
+        if (current !== scene) {
+            await host.close();
+            return;
+        }
         scene.renderer = createRenderer(canvas, residentAppearance, map);
         scene.sound = createVillageSound();
         scene.poses = createPoseView();
@@ -644,7 +683,7 @@ async function enterPortal(scene, portal, travel = null, interior = null) {
         openGame(portal, scene);
         return;
     }
-    if (!scene.room) ensureFrame(travel?.building ?? portal).bridge.prepare();
+    if (!scene.room) showJourney(portal.name, portal.name + ' 불러오는 중…');
     setCurrent(Object.assign(scene, { phase: 'leaving' }));
     teardownVillage(scene);
     try {
@@ -708,77 +747,85 @@ $('action').addEventListener('click', () => {
 });
 
 let activeLaunch;
-let warm;
-let warmDiscardTimer;
-// One warm slot only, so at most one prepared game document (plus its paused
-// demo) stays resident. The grace keeps a door the player just stepped away
-// from from rebooting on the way back; another approach replaces it at once
-// and a hidden tab or leaving the room discards it immediately.
-const warmGraceMs = debug
-    ? Number(new URLSearchParams(location.search).get('warmGraceMs')) || 12000
-    : 12000;
-function scheduleDiscardFrame() {
-    if (!warm || warmDiscardTimer) return;
-    warmDiscardTimer = setTimeout(() => {
-        warmDiscardTimer = null;
-        if (!current.room && !activeLaunch) discardFrame();
-    }, warmGraceMs);
-}
-// The showcase demo boots when prepare() runs on room entry, before its pad
-// is stepped on, so a closed panel is laid out at the opened panel size
-// (style.css keeps that size while hidden) with the panel head already taking
-// its row. Opening a game surface re-lays the panel out full-screen in
-// openGame() before activate(), so both surfaces start at a real size.
+let slot;
+let gate = null;
+// One slot only: the game iframe is created at building entry behind the
+// loading gate and discarded when returning to the plaza, so walking the
+// plaza never boots a game document.
 function layoutClosedPanel() {
+    // The showcase demo boots while the panel is closed, so a closed panel
+    // is laid out at the opened panel size (style.css keeps that size while
+    // hidden) with the panel head already taking its row. Opening a game
+    // surface re-lays the panel out full-screen in openGame() before
+    // activate(), so both surfaces start at a real size.
     gamePanel.dataset.surface = 'panel';
-    $('panelTitle').textContent = warm.portal.name + ' · 쇼케이스';
+    $('panelTitle').textContent = slot.portal.name + ' · 쇼케이스';
     $('panelHead').hidden = false;
     gamePanel.inert = true;
 }
 function discardFrame() {
-    clearTimeout(warmDiscardTimer);
-    warmDiscardTimer = null;
-    if (!warm) return;
-    warm.bridge.close();
-    warm.frame.remove();
-    warm = null;
+    if (!slot) return;
+    slot.bridge.close();
+    slot.frame.remove();
+    slot = null;
     delete gamePanel.dataset.bridge;
     delete gamePanel.dataset.surface;
     $('panelHead').hidden = true;
 }
-
 function ensureFrame(portal) {
-    clearTimeout(warmDiscardTimer);
-    warmDiscardTimer = null;
-    if (warm?.portal === portal) {
+    if (slot?.portal === portal) {
         if (gamePanel.hidden) layoutClosedPanel();
-        // A preparation that failed during approach must not stick: reboot
-        // the retained document so entry retries from a clean boot.
-        if (!activeLaunch && gamePanel.dataset.bridge === 'failed') bootFrame(warm);
-        return warm;
+        return slot;
     }
     discardFrame();
     const frame = document.createElement('iframe');
     frame.inert = true;
     frame.loading = 'eager';
     frame.title = portal.name;
-    warm = { frame, portal };
+    slot = { frame, portal };
     if (gamePanel.hidden) layoutClosedPanel();
     gamePanel.append(frame);
-    bootFrame(warm);
-    return warm;
+    bootFrame(slot);
+    return slot;
+}
+function gateStatus(state, detail) {
+    if (!gate) return;
+    const name = gate.portal.name;
+    $('journeyStatus').textContent =
+        state === 'failed'
+            ? detail || name + ' 불러오기에 실패했어요.'
+            : state === 'standby'
+              ? '실내를 불러오는 중…'
+              : state === 'connecting'
+                ? name + ' 불러오는 중…'
+                : name + ' 준비하는 중…';
+}
+// Create or reboot the game document and wait until preparation settles.
+// The caller owns the journey screen; this only drives its status line.
+async function prepareSlot(portal, reboot = false) {
+    gate = { portal };
+    try {
+        const prepared = ensureFrame(portal);
+        if (reboot || gamePanel.dataset.bridge === 'failed') bootFrame(prepared);
+        else gateStatus(gamePanel.dataset.bridge);
+        prepared.bridge.prepare();
+        return await prepared.bridge.whenPrepared();
+    } finally {
+        if (gate?.portal === portal) gate = null;
+    }
 }
 
 // A completed raid owns document-scoped graphics, sound and network resources.
 // Navigate the same iframe back to its inert entry. Panels stay in-document.
-function bootFrame(slot) {
-    slot.bridge?.close();
-    slot.frame.inert = true;
-    slot.bridge = hostCommunityGame({
-        frame: slot.frame,
-        origin: new URL(slot.portal.previewUrl).origin,
+function bootFrame(frameSlot) {
+    frameSlot.bridge?.close();
+    frameSlot.frame.inert = true;
+    frameSlot.bridge = hostCommunityGame({
+        frame: frameSlot.frame,
+        origin: new URL(frameSlot.portal.previewUrl).origin,
         onState(state, detail) {
             gamePanel.dataset.bridge = state;
+            if (gate?.portal === frameSlot.portal) gateStatus(state, detail);
             if (activeLaunch) presentLaunch(activeLaunch, state, detail);
         },
         onSignal(packet, party) {
@@ -789,9 +836,38 @@ function bootFrame(slot) {
             if (activeLaunch) restoreVillage(activeLaunch, true);
         },
     });
-    slot.frame.src = communityEntry(slot.portal.previewUrl);
+    frameSlot.frame.src = communityEntry(frameSlot.portal.previewUrl);
 }
 
+function finishPanelReturn(scene) {
+    // The panel shifts the canvas with CSS. Removing a transform does not
+    // notify ResizeObserver after a phone rotates while the panel is open.
+    scene.camera.refreshViewport();
+    scene.panel = false;
+    if (hall?.state) hall.send('hall-back');
+    $('leaveRoom').disabled = false;
+    scene.host.send({ type: 'visibility', visible: !document.hidden });
+    attachInput(scene);
+    canvas.focus({ preventScroll: true });
+}
+// A panel that did not close cleanly reboots its document; that reboot runs
+// behind the journey gate instead of in the room background.
+async function gatePanelReturn(scene) {
+    cancelAnimationFrame(scene.frame);
+    showJourney(scene.room.portal.name, scene.room.portal.name + ' 불러오는 중…', true);
+    const prepared = await prepareSlot(scene.room.portal, true);
+    if (current !== scene || scene.phase !== 'village') return;
+    if (prepared === 'failed') {
+        scene.gateFailure = true;
+        $('journeyActions').hidden = false;
+        canvas.removeAttribute('aria-busy');
+        return;
+    }
+    journey.hidden = true;
+    canvas.removeAttribute('aria-busy');
+    finishPanelReturn(scene);
+    scene.frame = requestAnimationFrame((nowMs) => draw(scene, nowMs));
+}
 function restoreVillage(launch, completed = false) {
     if (activeLaunch !== launch) return;
     const { scene, portal } = launch;
@@ -803,33 +879,20 @@ function restoreVillage(launch, completed = false) {
     if (launch.trip && launch.admitted) hall.send('hall-return');
     activeLaunch = null;
     $('game-retry').onclick = null;
-    warm.frame.inert = true;
+    slot.frame.inert = true;
     delete gamePanel.dataset.action;
     gamePanel.hidden = true;
     document.documentElement.removeAttribute('data-panel');
+    // A completed panel keeps its document on standby for instant reopening.
+    // Anything else reboots behind the loading gate before the room shows.
+    const reboot = !completed || portal.surface === 'game';
     if (!scene.room) discardFrame();
-    else {
-        // Keep the retained document at panel size: a completed panel stays
-        // on standby for instant reopening, and a rebooted document prepares
-        // its showcase before the pad is stepped on again.
-        layoutClosedPanel();
-        if (!completed || portal.surface === 'game') {
-            bootFrame(warm);
-            warm.bridge.prepare();
-        }
-    }
+    else layoutClosedPanel();
     if (portal.surface === 'panel') {
-        // The panel shifts the canvas with CSS. Removing a transform does not
-        // notify ResizeObserver after a phone rotates while the panel is open.
-        scene.camera.refreshViewport();
-        scene.panel = false;
-        if (hall?.state) hall.send('hall-back');
-        $('leaveRoom').disabled = false;
-        scene.host.send({ type: 'visibility', visible: !document.hidden });
-        attachInput(scene);
-        canvas.focus({ preventScroll: true });
+        if (reboot) void gatePanelReturn(scene);
+        else finishPanelReturn(scene);
     } else
-        void startVillage(scene.checkpoint, scene.room).then(() => {
+        void startVillage(scene.checkpoint, scene.room, { reboot }).then(() => {
             if (aborted) reportTravelFailure();
         });
 }
@@ -855,17 +918,17 @@ function openGame(portal, scene, travel = null) {
     gamePanel.hidden = false;
     const party = travel ? { key: travel.key, slot: travel.slot, size: travel.size } : undefined;
     if (travel && gamePanel.dataset.bridge === 'failed') return restoreVillage(launch);
-    warm.bridge.activate(portal.id, portal.surface, party);
+    slot.bridge.activate(portal.id, portal.surface, party);
     $('game-retry').onclick = () => {
         if (activeLaunch !== launch || travel) return;
-        bootFrame(warm);
-        warm.bridge.activate(portal.id, portal.surface);
+        bootFrame(slot);
+        slot.bridge.activate(portal.id, portal.surface);
     };
 }
 
 function presentLaunch(launch, state, detail) {
     const { portal } = launch;
-    const { frame } = warm;
+    const { frame } = slot;
     const panel = $('game-connection');
     const ready = state === 'ready';
     if (launch.trip && !launch.admitted) {
@@ -909,8 +972,8 @@ function presentLaunch(launch, state, detail) {
     if ($('game-status').textContent !== message) $('game-status').textContent = message;
     if (saving) launch.closing = true;
 }
-$('panelClose').onclick = () => warm?.bridge.requestClose();
-$('waitMore').onclick = () => warm?.bridge.wait();
+$('panelClose').onclick = () => slot?.bridge.requestClose();
+$('waitMore').onclick = () => slot?.bridge.wait();
 $('back').onclick = () => {
     if (!activeLaunch) return;
     if (
@@ -922,5 +985,27 @@ $('back').onclick = () => {
 };
 $('retry').onclick = () => {
     if (current.phase === 'failed') void startVillage(current.checkpoint, current.room);
+};
+$('journeyRetry').onclick = () => {
+    const scene = current;
+    if (!scene.gateFailure || !scene.room) return;
+    scene.gateFailure = false;
+    $('journeyActions').hidden = true;
+    if (scene.phase === 'loading') void startVillage(scene.checkpoint, scene.room);
+    else if (scene.phase === 'village' && scene.panel) void gatePanelReturn(scene);
+};
+$('journeyPlaza').onclick = () => {
+    const scene = current;
+    if (!scene.gateFailure || !scene.room) return;
+    scene.gateFailure = false;
+    $('journeyActions').hidden = true;
+    if (scene.phase === 'loading') void exitHall(scene.room);
+    else if (scene.phase === 'village' && scene.panel) {
+        journey.hidden = true;
+        canvas.removeAttribute('aria-busy');
+        scene.panel = false;
+        $('leaveRoom').disabled = false;
+        void enterPortal(scene, { surface: 'exit' });
+    }
 };
 void startVillage();

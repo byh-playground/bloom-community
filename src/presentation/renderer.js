@@ -24,6 +24,56 @@ function sprite(c, region, x, y, size) {
 
 const touchRingStyle = { durationMs: 500, radiusPx: 12, widthPx: 3 };
 
+// One canvas serves every scene, so its WebGL context is a single slot:
+// dispose loses it (freeing the slot while a game document runs) and the
+// next renderer restores it. A lost context cannot be recreated in place —
+// getContext returns the same lost context — so restoration must complete
+// before createRenderer runs again.
+const contextRecords = new WeakMap();
+function contextRecord(canvas, gl) {
+    let record = contextRecords.get(canvas);
+    if (!record) {
+        record = { ext: null, lostSeen: true, lostWaiters: [], restoredWaiters: [] };
+        contextRecords.set(canvas, record);
+        canvas.addEventListener('webglcontextlost', (event) => {
+            // Without preventDefault, restoreContext() can never bring the
+            // context back on this canvas.
+            event.preventDefault();
+            record.lostSeen = true;
+            for (const resolve of record.lostWaiters.splice(0)) resolve();
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+            for (const resolve of record.restoredWaiters.splice(0)) resolve();
+        });
+    }
+    if (gl) record.ext ??= gl.getExtension('WEBGL_lose_context');
+    return record;
+}
+function loseRendererContext(canvas) {
+    const record = contextRecords.get(canvas);
+    const gl = canvas.getContext('webgl2');
+    if (!record?.ext || !gl || gl.isContextLost()) return;
+    record.lostSeen = false;
+    record.ext.loseContext();
+}
+export async function restoreRendererContext(canvas) {
+    const record = contextRecords.get(canvas);
+    if (!record?.ext) return;
+    const gl = canvas.getContext('webgl2');
+    if (!gl?.isContextLost()) return;
+    const deadline = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('WebGL context restore timed out')), 5000),
+    );
+    // restoreContext() before the lost event is dispatched leaves the
+    // context lost even though a restored event fires (verified in
+    // Chromium), so wait for the event first.
+    if (!record.lostSeen)
+        await Promise.race([new Promise((resolve) => record.lostWaiters.push(resolve)), deadline]);
+    const restored = new Promise((resolve) => record.restoredWaiters.push(resolve));
+    record.ext.restoreContext();
+    await Promise.race([restored, deadline]);
+}
+
 function drawTouchRing(c, touchRing, nowMs, color, calm) {
     if (!touchRing) return false;
     const ageMs = Math.max(0, nowMs - touchRing.startedAtMs);
@@ -125,6 +175,7 @@ export function createRenderer(canvas, residents, map) {
         antialias: false,
         textureAtlas: villageAtlas(map.portals, labels),
     });
+    contextRecord(canvas, device.gl);
     let c, art, mascots, world, lens;
     try {
         c = new VectorContext(device);
@@ -135,6 +186,7 @@ export function createRenderer(canvas, residents, map) {
     } catch (error) {
         c?.dispose();
         device.dispose();
+        loseRendererContext(canvas);
         throw error;
     }
     const byId = new Map();
@@ -459,6 +511,7 @@ export function createRenderer(canvas, residents, map) {
             mascots.dispose();
             c.dispose();
             device.dispose();
+            loseRendererContext(canvas);
         },
     };
 }

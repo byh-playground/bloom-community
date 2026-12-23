@@ -18,6 +18,10 @@
                 <span class="beacon" aria-hidden="true"></span>
                 <strong id="journeyTitle">별빛 광장</strong>
                 <span id="journeyStatus">마을을 불러오는 중…</span>
+                <div id="journeyActions" hidden>
+                    <button id="journeyRetry" type="button">다시 시도</button>
+                    <button id="journeyPlaza" type="button">광장으로 돌아가기</button>
+                </div>
             </div>
             <canvas
                 tabindex="-1"
@@ -62,7 +66,7 @@
                     <button id="back" type="button">← 마을로</button>
                 </div>
             </section>
-            <span id="communityVersion">커뮤니티 v0.1.9</span>
+            <span id="communityVersion">커뮤니티 v0.2.0</span>
         </main>
         <script type="module">
             try {

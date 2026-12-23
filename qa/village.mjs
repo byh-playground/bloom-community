@@ -79,7 +79,17 @@ async function floorClick(p, x, y) {
 async function approachByClick(p) {
     const from = await readStats(p);
     await p.mouse.click(from.portal.x, from.portal.y);
-    const target = await walking(p, from);
+    // Return as soon as the walk starts: on a slow renderer the player can
+    // reach the door (and legitimately show entry progress) between polls.
+    const target = await p
+        .waitForFunction(
+            () =>
+                JSON.parse(globalThis.document.documentElement.dataset.renderStats ?? '{}')
+                    .destination,
+            null,
+            { timeout: 3500 },
+        )
+        .then((handle) => handle.jsonValue());
     const { door } = from;
     assert.ok(
         target.x >= door.x &&
@@ -87,7 +97,12 @@ async function approachByClick(p) {
             target.y >= door.y &&
             target.y <= door.y + door.height,
     );
-    assert.equal(await p.locator('#entryProgress').isVisible(), false);
+    const walking = await p.evaluate(() => ({
+        entryVisible: !globalThis.document.getElementById('entryProgress').hidden,
+        iframes: globalThis.document.querySelectorAll('#game iframe').length,
+    }));
+    assert.equal(walking.entryVisible, false);
+    assert.equal(walking.iframes, 0);
 }
 
 async function turnCamera(p, key) {
@@ -111,7 +126,7 @@ async function desktop(address, mode) {
     p.on('pageerror', (error) => errors.push(error.message));
     const preview = await mockClient(p, address);
     const frame = p.locator('#game iframe');
-    await p.goto(address + '&warmGraceMs=600');
+    await p.goto(address);
     await ready(p, mode);
     assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
     assert.equal(workers.length, 1);
@@ -124,21 +139,15 @@ async function desktop(address, mode) {
     await turnCamera(p, 'q');
     const turned = await readStats(p);
     assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
+    // Walking the plaza never boots a game document: the iframe is created
+    // at building entry behind the loading gate.
     await approachByClick(p);
-    assert.ok((await readStats(p)).destination || (await p.locator('#game iframe').count()));
     await p.keyboard.down('s');
     await changed(p, { dy: Math.cos(turned.cameraYaw) });
     await p.keyboard.up('s');
     await changed(p, { dx: 0, dy: 0 });
     assert.equal((await readStats(p)).destination, null);
-    // Preparation starts on approach so its load peak lands while walking,
-    // and the warm document survives the grace period after stepping away.
-    await p.locator('#game[hidden][data-bridge=standby] iframe').waitFor({ state: 'attached' });
-    const cancelled = await fixtureState(p);
-    assert.ok(cancelled.prepared && cancelled.token);
-    assert.equal(cancelled.activations, 0);
-    assert.equal(cancelled.buttons, 0);
-    await frame.waitFor({ state: 'detached' });
+    assert.equal(await frame.count(), 0);
     await turnCamera(p, 'e');
     await resetCamera(p);
     const beforeD = await readStats(p);
@@ -199,29 +208,20 @@ async function desktop(address, mode) {
     };
     const launches = new Set();
     for (const action of ['solo', 'multi']) {
-        let walkingFrame, walkingToken;
         if (action === 'solo') {
             await approachByClick(p);
-            await p
-                .locator('#game[hidden][data-bridge=standby] iframe')
-                .waitFor({ state: 'attached' });
-            walkingFrame = await frame.elementHandle();
-            const walkingState = await fixtureState(p);
-            assert.equal(walkingState.activations, 0);
-            walkingToken = walkingState.token;
             await waitRoom(p, 'soulmori');
         } else await enterHall(p);
         await ready(p, mode);
         assert.equal(p.workers().length, 1);
         const hallWorker = p.workers()[0];
         await waitStandby(p);
-        const warmFrame = walkingFrame ?? (await frame.elementHandle());
+        const slotFrame = await frame.elementHandle();
         const sameFrame = () =>
-            frame.evaluate((current, original) => current === original, warmFrame);
+            frame.evaluate((current, original) => current === original, slotFrame);
         assert.ok(await sameFrame());
         const initial = await fixtureState(p);
         assert.ok(initial.prepared && initial.token);
-        if (walkingFrame) assert.equal(initial.token, walkingToken);
         assert.equal(initial.activations, 0);
         assert.equal(initial.buttons, 0);
         if (action === 'solo') {
@@ -262,7 +262,7 @@ async function desktop(address, mode) {
         assert.ok(fresh.prepared && fresh.token);
         assert.equal(fresh.activations, 0);
         assert.equal(fresh.buttons, 0);
-        await warmFrame.dispose();
+        await slotFrame.dispose();
         await leaveHall(p, action === 'multi');
         await ready(p, mode);
         await p.getByText('파티 2명 · AI 동료').waitFor();
@@ -277,7 +277,7 @@ async function desktop(address, mode) {
     assert.equal(launches.size, 4);
     console.log(
         mode +
-            ': WASD/blur, ground and building clicks, manual override, door rearm, party, cancelled preload, shared equipment/showcase document, fresh standby after solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
+            ': WASD/blur, ground and building clicks, manual override, door rearm, party, no iframe while walking, shared equipment/showcase document, fresh standby after solo/multi, hall exit pad and button, Q/E/R and projected building pick, 0 hot texture uploads',
     );
     await p.close();
 }
