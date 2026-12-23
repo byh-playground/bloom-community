@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { extname, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from 'playwright';
 import { attachVillageServer } from '../server/local.js';
 
@@ -43,12 +44,15 @@ attachVillageServer(server);
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 server.unref();
 const origin = 'http://127.0.0.1:' + server.address().port;
-const browser = await chromium.launch({
-    executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
-    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
-});
+const profile = await mkdtemp(join(tmpdir(), 'community-pwa-qa-'));
+let context;
 try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    // Incognito contexts cannot install PWAs. Use an isolated, ordinary browser profile.
+    context = await chromium.launchPersistentContext(profile, {
+        executablePath: process.env.COMMUNITY_QA_BROWSER || undefined,
+        args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+        viewport: { width: 390, height: 844 },
+    });
     const page = await context.newPage();
     await page.goto(origin + scope);
     await page.waitForFunction(() => globalThis.navigator.serviceWorker.controller !== null);
@@ -153,8 +157,8 @@ try {
     console.log(
         'PASS: installed scope, manifest, 5 image sizes, share URL, network-first update, offline reload, sibling scope, simulated install prompt',
     );
-    await context.close();
 } finally {
-    await browser.close();
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
     server.close();
 }
