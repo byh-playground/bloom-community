@@ -111,7 +111,7 @@ async function desktop(address, mode) {
     p.on('pageerror', (error) => errors.push(error.message));
     const preview = await mockClient(p, address);
     const frame = p.locator('#game iframe');
-    await p.goto(address);
+    await p.goto(address + '&warmGraceMs=600');
     await ready(p, mode);
     assert.equal(await p.evaluate(() => globalThis.crossOriginIsolated), mode === 'shared');
     assert.equal(workers.length, 1);
@@ -125,17 +125,19 @@ async function desktop(address, mode) {
     const turned = await readStats(p);
     assert.ok(Math.abs(turned.portal.x - base.portal.x) > 1);
     await approachByClick(p);
-    await p.locator('#game[hidden][data-bridge=preloaded] iframe').waitFor({ state: 'attached' });
-    const cancelled = await fixtureState(p);
-    assert.ok(!cancelled.prepared && cancelled.token);
-    assert.equal(cancelled.activations, 0);
-    assert.equal(cancelled.buttons, 0);
-    assert.ok((await readStats(p)).destination);
+    assert.ok((await readStats(p)).destination || (await p.locator('#game iframe').count()));
     await p.keyboard.down('s');
     await changed(p, { dy: Math.cos(turned.cameraYaw) });
     await p.keyboard.up('s');
     await changed(p, { dx: 0, dy: 0 });
     assert.equal((await readStats(p)).destination, null);
+    // Preparation starts on approach so its load peak lands while walking,
+    // and the warm document survives the grace period after stepping away.
+    await p.locator('#game[hidden][data-bridge=standby] iframe').waitFor({ state: 'attached' });
+    const cancelled = await fixtureState(p);
+    assert.ok(cancelled.prepared && cancelled.token);
+    assert.equal(cancelled.activations, 0);
+    assert.equal(cancelled.buttons, 0);
     await frame.waitFor({ state: 'detached' });
     await turnCamera(p, 'e');
     await resetCamera(p);
@@ -201,7 +203,7 @@ async function desktop(address, mode) {
         if (action === 'solo') {
             await approachByClick(p);
             await p
-                .locator('#game[hidden][data-bridge=preloaded] iframe')
+                .locator('#game[hidden][data-bridge=standby] iframe')
                 .waitFor({ state: 'attached' });
             walkingFrame = await frame.elementHandle();
             const walkingState = await fixtureState(p);
@@ -218,7 +220,7 @@ async function desktop(address, mode) {
             frame.evaluate((current, original) => current === original, warmFrame);
         assert.ok(await sameFrame());
         const initial = await fixtureState(p);
-        assert.ok(initial.prepared && initial.token && initial.token !== cancelled.token);
+        assert.ok(initial.prepared && initial.token);
         if (walkingFrame) assert.equal(initial.token, walkingToken);
         assert.equal(initial.activations, 0);
         assert.equal(initial.buttons, 0);

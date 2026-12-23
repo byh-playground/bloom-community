@@ -139,20 +139,28 @@ export function createRenderer(canvas, residents, map) {
     }
     const byId = new Map();
     const characters = [];
-    let shapes, visuals, gait;
+    let shapes, gait;
     function setResidents(next) {
         residents = next;
         characters.length = 0; // Do not hit-test an old index before the next matching pose frame.
         byId.clear();
         residents.forEach(({ id }, i) => byId.set(id, i));
         shapes = residents.map(({ avatar }) => sculptAvatar(avatar));
-        visuals = residents.map(
-            ({ seatIndex }, i) => art.people[seatIndex === undefined ? i : base.length + seatIndex],
-        );
         gait = createLocomotion();
     }
     setResidents(residents);
     let disposed = false;
+    // Bake the visible base residents now and spread the seat labels over
+    // the next frames; draw() skips labels that are not baked yet.
+    art.bakePeople(0, base.length);
+    let bakeCursor = base.length;
+    const bakeStep = () => {
+        if (disposed || bakeCursor >= labels.length) return;
+        art.bakePeople(bakeCursor, bakeCursor + 4);
+        bakeCursor += 4;
+        if (bakeCursor < labels.length) requestAnimationFrame(bakeStep);
+    };
+    if (bakeCursor < labels.length) requestAnimationFrame(bakeStep);
     let lastParty = null;
     let joinedAtMs = -Infinity;
     const spin = (x, y, r) => ({ x: x * r.x + y * r.y, y: -x * r.y + y * r.x });
@@ -347,7 +355,12 @@ export function createRenderer(canvas, residents, map) {
         for (const { pose, index, swing, foot, input } of characters) {
             if (foot.depth < 60 || (index !== 0 && world.hidden(camera, pose))) continue;
             const { x, y, cx, cy } = pose,
-                visual = visuals[index];
+                visual =
+                    art.people[
+                        residents[index].seatIndex === undefined
+                            ? index
+                            : base.length + residents[index].seatIndex
+                    ];
             const head = project(x, y, (-swing.headY + 21) * residentScale);
             // A visitor standing beside the pad can cover its action with a name or check.
             if (
@@ -358,7 +371,7 @@ export function createRenderer(canvas, residents, map) {
                 head.y = readyAnchor.y - 15;
             }
             const ready = group && readyIds?.has(residents[index].id);
-            if (!group || index === 0 || visibleResidents <= 8)
+            if (visual && (!group || index === 0 || visibleResidents <= 8))
                 sprite(c, visual.label, head.x, head.y + 51, residentLabelSize);
             if (group && (ready || index === 0)) {
                 if (ready) readyChecks++;
@@ -370,7 +383,7 @@ export function createRenderer(canvas, residents, map) {
                     ready,
                 );
             }
-            if (!map.indoor && (index !== 0 || !occluded))
+            if (visual && !map.indoor && (index !== 0 || !occluded))
                 directions.forEach(({ x: dx, y: dy }, j) => {
                     const held = dx * input.x + dy * input.y > 0.25;
                     c.drawRegion(
@@ -379,7 +392,7 @@ export function createRenderer(canvas, residents, map) {
                         Math.round(foot.y + 6),
                     );
                 });
-            if (map.indoor || (index === 0 && pointerType === 'touch')) continue;
+            if (!visual || map.indoor || (index === 0 && pointerType === 'touch')) continue;
             const cursor = project(cx, cy);
             if (cursor.depth < 50) continue;
             const body = project(x, y, 26 * residentScale);
