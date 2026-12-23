@@ -46,7 +46,7 @@ export async function approachDoor(p, name = '소울모리') {
     // Step towards the centre in short presses. A slow software renderer may
     // show a pose several ticks behind the worker when a key is released.
     const centre = door.x + door.width / 2;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 24; i++) {
         const { player: pose, tick } = await stats(p);
         const delta = centre - pose.x;
         if (Math.abs(delta) < door.width / 2 - 2) break;
