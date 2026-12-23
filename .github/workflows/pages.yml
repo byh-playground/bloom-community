@@ -31,7 +31,13 @@ jobs:
             - id: channel
               run: node --input-type=module -e "import { CHANNEL_PROTOCOL } from './src/channel.js'; console.log('protocol=' + CHANNEL_PROTOCOL)" >> "$GITHUB_OUTPUT"
             - name: Verify pinned modules and stage runtime
+              env:
+                  COMMUNITY_QA_BROWSER: /usr/bin/google-chrome
               run: node tools/stage-pages.mjs "$RUNNER_TEMP/community-pages"
+            - name: Verify staged PWA
+              env:
+                  COMMUNITY_QA_BROWSER: /usr/bin/google-chrome
+              run: node qa/pwa.mjs "$RUNNER_TEMP/community-pages"
             - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
               if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
               with:

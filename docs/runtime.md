@@ -42,7 +42,7 @@
 
 ## 렌더링 및 GameKit 고정
 
-[GameKit v0.69.11](https://github.com/byh-playground/bloom-gamekit/tree/v0.69.11)의 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
+[GameKit](https://github.com/byh-playground/bloom-gamekit)의 고정된 공식 배포본을 사용합니다. `gamekit.lock.json`은 태그, 참조 커밋과 배포 manifest에서 대조한 모듈 해시를 기록합니다. Pages는 복사 전에 모든 vendor 파일을 다시 확인합니다.
 
 지면, 텍스처를 입힌 입체 구조물과 도트 주민은 같은 WebGL2 깊이 버퍼를 씁니다. 주민은 카메라를 향해 서는 평면에서 한 번에 그립니다. 지면의 정적 그림자는 맵을 열 때 계산합니다. 구조물은 재질별로 묶어 올리고 GPU 복사본에 화면 가장자리 흐림과 밝은 부분의 번짐, 비네팅을 적용합니다. 이름표, 키, 커서는 마지막에 그립니다. `?debug=1`의 `data-render-stats`에서 cameraYaw(라디안), occluded, 드로우 수, 정점 수, 텍스처 업로드를 확인합니다. 화면 크기가 달라지면 후처리 텍스처도 다시 준비합니다.
 
@@ -87,9 +87,23 @@ GitHub Pages는 정적 클라이언트를 제공합니다. 운영 채널은 Clou
 
 로컬 `localhost`와 `127.0.0.1`에서는 같은 호스트의 `/multiplayer`를 사용합니다. [README의 로컬 서버](../README.md#로컬-실행)는 운영과 같은 채널 조정 코드를 Node.js와 `ws`로 실행합니다. 정적 파일만 제공하면 채널에 참가할 수 없습니다.
 
-브라우저가 격리되고 SharedArrayBuffer를 지원하면 공유 메모리로, 그 외에는 Transferable로 Dedicated Worker와 통신합니다. Worker가 시작되지 않으면 오류와 다시 시도를 제공하며 메인 스레드 시뮬레이션으로 전환하지 않습니다. 격리용 Service Worker를 등록하지 않습니다.
+브라우저가 격리되고 SharedArrayBuffer를 지원하면 공유 메모리로, 그 외에는 Transferable로 Dedicated Worker와 통신합니다. Worker가 시작되지 않으면 오류와 다시 시도를 제공하며 메인 스레드 시뮬레이션으로 전환하지 않습니다. PWA Service Worker는 광장 앱 범위에서 자동 등록하지만 격리 헤더를 추가하지 않습니다.
 
 게임별 장판은 [Integration](integration.md)의 인원별 선언을 따릅니다. 장비와 진행은 같은 출처의 소울모리 독립 실행과 공유합니다.
+
+## PWA 설치 및 갱신
+
+Community의 설치 및 공유 이미지 원본은 `assets/pwa/cover.jpg`(정사각형)와
+`assets/pwa/share.jpg`(가로형)입니다. 승인한 HD-2D 마을 아트를 사용합니다.
+Pages staging에서 고정된 GameKit `buildPwa`로 manifest, 아이콘, 공유 메타데이터와
+Service Worker를 한 번 생성합니다. 브라우저 모듈 산출물은 그 후에도 검증합니다.
+
+자동 등록은 공개 standalone Community 문서에만 적용하고 원본 로컬 문서·디버그·임베디드 시연은 제외합니다.
+브라우저가 설치 이벤트를 제공하면 광장 헤더에 설치 아이콘이 나타납니다.
+iOS는 Safari의 홈 화면 추가 기능을 사용합니다. 설치 후에도 광장·게임별 독립 배포·저장 책임은 그대로입니다.
+Service Worker는 온라인에서 최신 응답을 우선하며 네트워크 실패 시 이미 캐시된 정적 파일을 제공할 수 있습니다.
+오프라인 접속이 가능해져도 온라인 채널·파티·개별 게임 연동까지 오프라인 지원하는 것은 아닙니다.
+격리 헤더나 추가 저장 마이그레이션을 도입하지 않습니다.
 
 ## 반복 검수
 

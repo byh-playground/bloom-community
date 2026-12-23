@@ -48,6 +48,25 @@ header {
     pointer-events: none;
     text-shadow: 0 2px 5px #10201b;
 }
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#install:not([hidden]) {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 50%;
+    background: #172b36cc;
+    pointer-events: auto;
+}
+html[data-room] #install,
+html:not([data-scene='village']) #install {
+    display: none;
+}
 small {
     font-size: 10px;
     letter-spacing: 2px;
