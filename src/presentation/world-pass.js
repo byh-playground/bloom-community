@@ -10,7 +10,7 @@ uniform vec3 u_forward;
 vec4 projectWorld(vec3 world) {
     vec3 delta=world-u_eye;
     float depth=dot(delta,u_forward);
-    return vec4(dot(delta,u_right.xyz)*u_right.w,dot(delta,u_up.xyz)*u_up.w,depth-24.,depth);
+    return vec4(dot(delta,u_right.xyz)*u_right.w,dot(delta,u_up.xyz)*u_up.w,depth-48.,depth);
 }`;
 export const viewLayout = { u_eye: '3f', u_right: '4f', u_up: '4f', u_forward: '3f' };
 export function viewUniforms({ eye, right, up, forward, width, height, focal }) {
@@ -113,10 +113,114 @@ function shade(points) {
     return 0.79 + 0.38 * Math.max(0, (-0.52 * x + 0.46 * y + 0.72 * z) / length);
 }
 
+// Building models layer decoration faces exactly on their walls. At equal
+// depth the winner flips with camera interpolation, so overlapping parallel
+// faces flicker. Push the later face outward until the planes are separated
+// by half a world unit; with the projection above that stays several 16-bit
+// depth steps apart at village distances and moves the silhouette by under
+// a pixel, without landing on faces authored a unit further out.
+const separation = 0.5;
+function faceNormal(points) {
+    const [a, b, c, d] = points;
+    const e = c.map((v, i) => v - a[i]),
+        f = d.map((v, i) => v - b[i]);
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    const length = Math.hypot(...n) || 1;
+    return n.map((v) => v / length);
+}
+function overlapArea(a, b, normal) {
+    const axis = normal.indexOf(normal.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m)));
+    const [u, v] = [0, 1, 2].filter((i) => i !== axis);
+    const project = (points) => points.map((p) => [p[u], p[v]]);
+    let subject = project(a);
+    const clipper = project(b);
+    const signed = clipper.reduce(
+        (sum, p, i) => sum + p[0] * clipper[(i + 1) % 4][1] - clipper[(i + 1) % 4][0] * p[1],
+        0,
+    );
+    if (signed < 0) clipper.reverse();
+    for (let i = 0; i < 4 && subject.length; i++) {
+        const p = clipper[i],
+            q = clipper[(i + 1) % 4];
+        const side = ([x, y]) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+        const input = subject;
+        subject = [];
+        for (let j = 0; j < input.length; j++) {
+            const current = input[j],
+                previous = input[j - 1] ?? input[input.length - 1];
+            const dc = side(current),
+                dp = side(previous);
+            if (dc >= 0 !== dp >= 0) {
+                const t = dp / (dp - dc);
+                subject.push([
+                    previous[0] + t * (current[0] - previous[0]),
+                    previous[1] + t * (current[1] - previous[1]),
+                ]);
+            }
+            if (dc >= 0) subject.push(current);
+        }
+    }
+    return (
+        Math.abs(
+            subject.reduce(
+                (sum, p, i) =>
+                    sum +
+                    p[0] * subject[(i + 1) % subject.length][1] -
+                    subject[(i + 1) % subject.length][0] * p[1],
+                0,
+            ),
+        ) / 2
+    );
+}
+export function resolveCoplanar(objects) {
+    const placed = new Map();
+    return objects.map((object) => {
+        const centre = [object.x ?? 0, object.y ?? 0, (object.height ?? 0) / 2];
+        const faces = object.faces.map((face) => {
+            const normal = faceNormal(face.points);
+            const middle = [0, 1, 2].map((i) => face.points.reduce((sum, p) => sum + p[i], 0) / 4);
+            const outward =
+                normal.reduce((sum, v, i) => sum + v * (middle[i] - centre[i]), 0) < 0
+                    ? normal.map((v) => -v)
+                    : normal;
+            const canonical =
+                outward.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m)) < 0
+                    ? outward.map((v) => -v)
+                    : outward;
+            const key = canonical.map((v) => v.toFixed(2)).join(',');
+            const offset = canonical.reduce((sum, v, i) => sum + v * middle[i], 0);
+            // Compare against the planes as authored: a face pushed out of
+            // one overlap must not land on the next layered face.
+            let shift = 0;
+            for (const earlier of placed.get(key) ?? []) {
+                if (Math.abs(offset - earlier.baseOffset) >= separation) continue;
+                if (overlapArea(face.points, earlier.basePoints, outward) <= 0.5) continue;
+                const gap = outward.reduce(
+                    (sum, v, i) => sum + v * (middle[i] - earlier.middle[i]),
+                    0,
+                );
+                shift = Math.max(shift, separation - gap);
+            }
+            const points = shift
+                ? face.points.map((p) => p.map((v, i) => v + outward[i] * shift))
+                : face.points;
+            const entry = {
+                basePoints: face.points,
+                baseOffset: offset,
+                middle: middle.map((v, i) => v + outward[i] * shift),
+            };
+            if (!placed.has(key)) placed.set(key, []);
+            placed.get(key).push(entry);
+            return shift ? { ...face, points } : face;
+        });
+        return { ...object, faces };
+    });
+}
+
 // Upload a static triangle list per material; no geometry rebuild on camera movement.
 function mesh(device, texture, objects, materialType = 1) {
     const vertices = [];
-    for (const object of objects)
+    for (const object of materialType < 0 ? objects : resolveCoplanar(objects))
         for (const { points, uv, light = 0 } of object.faces) {
             const [x, y, w, h] = uv;
             const value = materialType < 0 ? 1 : shade(points);
