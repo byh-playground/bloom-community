@@ -434,9 +434,22 @@ function attachInput(scene) {
         },
     });
 }
-function showJourney(title, status, returning = false) {
+// Loading stages mirror real signals only: 0 game document connecting,
+// 1 showcase demo preparing, 2 interior/residents. No invented percentage;
+// the current step pulses while its signal is outstanding.
+function setJourneyStage(stage, failed = false) {
+    journey.dataset.stage = String(stage);
+    journey.toggleAttribute('data-failed', failed);
+    [...$('journeySteps').children].forEach((step, index) => {
+        if (!failed && index === stage) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+    });
+}
+function showJourney(title, status, returning = false, room = false) {
     journey.hidden = false;
     journey.toggleAttribute('data-returning', returning);
+    journey.toggleAttribute('data-room', room);
+    setJourneyStage(0);
     $('journeyTitle').textContent = title;
     $('journeyStatus').textContent = status;
     $('journeyActions').hidden = true;
@@ -449,6 +462,7 @@ async function startVillage(checkpoint, room = null, { reboot = false } = {}) {
         room?.portal.name ?? '별빛 광장',
         room ? room.portal.name + ' 불러오는 중…' : '광장을 불러오는 중…',
         !!checkpoint || !!room,
+        !!room,
     );
     try {
         if (room) {
@@ -463,6 +477,7 @@ async function startVillage(checkpoint, room = null, { reboot = false } = {}) {
                 canvas.removeAttribute('aria-busy');
                 return;
             }
+            setJourneyStage(2);
             $('journeyStatus').textContent = '실내를 불러오는 중…';
         }
         if (room && !room.interior) {
@@ -683,7 +698,7 @@ async function enterPortal(scene, portal, travel = null, interior = null) {
         openGame(portal, scene);
         return;
     }
-    if (!scene.room) showJourney(portal.name, portal.name + ' 불러오는 중…');
+    if (!scene.room) showJourney(portal.name, portal.name + ' 불러오는 중…', false, true);
     setCurrent(Object.assign(scene, { phase: 'leaving' }));
     teardownVillage(scene);
     try {
@@ -791,6 +806,12 @@ function ensureFrame(portal) {
 function gateStatus(state, detail) {
     if (!gate) return;
     const name = gate.portal.name;
+    // Bridge states are the stage signals: connecting = game document
+    // booting, preparing = showcase demo preparing, standby = both done.
+    if (state === 'failed') setJourneyStage(Number(journey.dataset.stage) || 0, true);
+    else if (state === 'standby') setJourneyStage(2);
+    else if (state === 'connecting') setJourneyStage(0);
+    else setJourneyStage(1);
     $('journeyStatus').textContent =
         state === 'failed'
             ? detail || name + ' 불러오기에 실패했어요.'
@@ -798,7 +819,7 @@ function gateStatus(state, detail) {
               ? '실내를 불러오는 중…'
               : state === 'connecting'
                 ? name + ' 불러오는 중…'
-                : name + ' 준비하는 중…';
+                : '시연을 준비하는 중…';
 }
 // Create or reboot the game document and wait until preparation settles.
 // The caller owns the journey screen; this only drives its status line.
@@ -854,7 +875,7 @@ function finishPanelReturn(scene) {
 // behind the journey gate instead of in the room background.
 async function gatePanelReturn(scene) {
     cancelAnimationFrame(scene.frame);
-    showJourney(scene.room.portal.name, scene.room.portal.name + ' 불러오는 중…', true);
+    showJourney(scene.room.portal.name, scene.room.portal.name + ' 불러오는 중…', true, true);
     const prepared = await prepareSlot(scene.room.portal, true);
     if (current !== scene || scene.phase !== 'village') return;
     if (prepared === 'failed') {
