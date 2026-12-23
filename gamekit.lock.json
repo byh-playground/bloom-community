@@ -58,6 +58,14 @@
         {
             "file": "browser-build.mjs",
             "sha256": "f9956035f57acd96e9df4af19487e93d3189faa1906289bc43be1d0f3f92b9b3"
+        },
+        {
+            "file": "pwa.js",
+            "sha256": "02a6dfc400fcdae847b6e5dfc0ec19ecbe8144ecf77ecfe15f20981310693022"
+        },
+        {
+            "file": "pwa-build.mjs",
+            "sha256": "d9d8ac0cf89eb8d977e74eb105af270b814b1e9f204c6a90d8d52eb7b99917ff"
         }
     ]
 }

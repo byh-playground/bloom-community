@@ -4,6 +4,8 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
         <title>BLOOM Community</title>
+        <!-- bloom-pwa:start -->
+        <!-- bloom-pwa:end -->
         <link rel="preload" as="fetch" href="./village/plaza.tmj" crossorigin />
         <script data-gamekit-source src="./vendor/browser-loader.js"></script>
         <link rel="modulepreload" data-plaza-entry href="./src/main.js" />
@@ -48,7 +50,24 @@
             ></canvas>
             <header>
                 <div class="brand"><small>BLOOM COMMUNITY</small><b id="place">별빛 광장</b></div>
-                <span id="party" role="status">혼자 · AI 주민 3명</span>
+                <div class="header-actions">
+                    <span id="party" role="status">혼자 · AI 주민 3명</span>
+                    <button id="install" type="button" aria-label="앱 설치" title="앱 설치" hidden>
+                        <svg
+                            aria-hidden="true"
+                            viewBox="0 0 24 24"
+                            width="20"
+                            height="20"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        >
+                            <path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3" />
+                        </svg>
+                    </button>
+                </div>
             </header>
             <aside id="hint" role="status">
                 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동　<kbd>Q</kbd

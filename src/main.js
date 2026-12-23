@@ -1,3 +1,4 @@
+import { configurePwa } from './pwa.js';
 import { paintPads } from './presentation/hall.js';
 import { createGroupHall } from './network/group-hall.js';
 import { hallSpawn } from './simulation/hall.js';
@@ -1029,4 +1030,5 @@ $('journeyPlaza').onclick = () => {
         void enterPortal(scene, { surface: 'exit' });
     }
 };
+configurePwa();
 void startVillage();
