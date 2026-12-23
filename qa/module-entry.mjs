@@ -14,6 +14,11 @@ try {
     let head;
     await page.route(origin + '/**', async (route) => {
         const url = new URL(route.request().url());
+        if (url.searchParams.has('showcaseDemo'))
+            return route.fulfill({
+                contentType: 'text/html',
+                body: '<html data-showcase-ready="1"></html>',
+            });
         if (url.pathname === '/')
             return route.fulfill({
                 contentType: 'text/html',
