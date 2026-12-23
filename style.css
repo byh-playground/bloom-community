@@ -419,6 +419,203 @@ html[data-room] #world:focus {
     font-size: 14px;
     color: #c2d5e9;
 }
+/* Sprout blooming loop. Pure CSS so it keeps moving while the main thread
+   is busy booting the game document; no JS/rAF drives it. */
+.sprout {
+    position: relative;
+    width: 96px;
+    height: 104px;
+    margin-bottom: 14px;
+    transform: scale(1.3);
+}
+.sprout i {
+    position: absolute;
+    display: block;
+}
+.sprout .ground {
+    left: 8px;
+    right: 8px;
+    bottom: 2px;
+    height: 10px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, #3d5a4a 0 55%, transparent 72%);
+}
+.sprout .stem {
+    left: 50%;
+    bottom: 8px;
+    width: 5px;
+    height: 46px;
+    margin-left: -2.5px;
+    border-radius: 3px;
+    background: linear-gradient(#7fc97f, #4a8f5d);
+    transform-origin: bottom center;
+    animation: sprout-stem 2.6s ease-in-out infinite;
+}
+.sprout .leaf {
+    bottom: 30px;
+    width: 26px;
+    height: 14px;
+    background: linear-gradient(135deg, #a8e063, #56ab5e);
+    animation: sprout-leaf 2.6s ease-in-out infinite;
+}
+.sprout .leaf.left {
+    right: 50%;
+    border-radius: 100% 4px 100% 4px;
+    transform-origin: bottom right;
+    --tilt: -24deg;
+}
+.sprout .leaf.right {
+    left: 50%;
+    border-radius: 4px 100% 4px 100%;
+    transform-origin: bottom left;
+    --tilt: 24deg;
+    animation-delay: 0.12s;
+}
+.sprout .petal {
+    left: 50%;
+    bottom: 56px;
+    width: 17px;
+    height: 30px;
+    margin-left: -8.5px;
+    border-radius: 100% 100% 60% 60% / 100% 100% 40% 40%;
+    background: linear-gradient(#ffd9ec, #f28bb4);
+    transform-origin: bottom center;
+    animation: sprout-petal 2.6s ease-in-out infinite;
+}
+.sprout .core {
+    left: 50%;
+    bottom: 52px;
+    width: 16px;
+    height: 16px;
+    margin-left: -8px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #fff3b0, #f4b942);
+    animation: sprout-core 2.6s ease-in-out infinite;
+}
+@keyframes sprout-stem {
+    0%,
+    100% {
+        transform: scaleY(0.55) rotate(-2deg);
+    }
+    45%,
+    70% {
+        transform: scaleY(1) rotate(2deg);
+    }
+}
+@keyframes sprout-leaf {
+    0%,
+    100% {
+        transform: rotate(calc(var(--tilt) * 0.2)) scale(0.55);
+        opacity: 0.65;
+    }
+    45%,
+    70% {
+        transform: rotate(var(--tilt)) scale(1);
+        opacity: 1;
+    }
+}
+@keyframes sprout-petal {
+    0%,
+    100% {
+        transform: rotate(calc(var(--a) * 0.25)) scale(0.35);
+        opacity: 0.55;
+    }
+    45%,
+    70% {
+        transform: rotate(var(--a)) scale(1);
+        opacity: 1;
+    }
+}
+@keyframes sprout-core {
+    0%,
+    100% {
+        transform: scale(0.55);
+    }
+    45%,
+    70% {
+        transform: scale(1);
+    }
+}
+#journey[data-failed] .sprout {
+    filter: grayscale(0.85);
+    opacity: 0.6;
+}
+#journey[data-failed] .sprout i {
+    animation-play-state: paused;
+}
+/* Real loading stages: done steps fill, the current step pulses. */
+#journeySteps {
+    display: none;
+    gap: 0;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+#journey[data-room] #journeySteps {
+    display: flex;
+}
+#journeySteps li {
+    position: relative;
+    min-width: 86px;
+    padding-top: 18px;
+    text-align: center;
+    font-size: 12px;
+    color: #7e93ad;
+}
+#journeySteps li::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 11px;
+    height: 11px;
+    margin-left: -5.5px;
+    border-radius: 50%;
+    border: 2px solid #5b718c;
+    background: #221f39;
+    z-index: 1;
+}
+#journeySteps li::after {
+    content: '';
+    position: absolute;
+    top: 9px;
+    left: calc(-50% + 8px);
+    width: calc(100% - 16px);
+    height: 2px;
+    background: #42536b;
+}
+#journeySteps li:first-child::after {
+    display: none;
+}
+#journey[data-stage='1'] #journeySteps li:nth-child(1),
+#journey[data-stage='2'] #journeySteps li:nth-child(-n + 2) {
+    color: #b9e3b0;
+}
+#journey[data-stage='1'] #journeySteps li:nth-child(1)::before,
+#journey[data-stage='2'] #journeySteps li:nth-child(-n + 2)::before {
+    border-color: #7fc97f;
+    background: #7fc97f;
+}
+#journey[data-stage='1'] #journeySteps li:nth-child(2)::after,
+#journey[data-stage='2'] #journeySteps li:nth-child(-n + 3)::after {
+    background: #7fc97f;
+}
+#journeySteps li[aria-current='step'] {
+    color: #ffebbe;
+}
+#journeySteps li[aria-current='step']::before {
+    border-color: #ffd580;
+    background: #ffd580;
+    animation: journey-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes journey-pulse {
+    from {
+        box-shadow: 0 0 0 0 #ffd58055;
+    }
+    to {
+        box-shadow: 0 0 0 7px #ffd58000;
+    }
+}
 #journey #retry {
     position: static;
 }
@@ -482,9 +679,26 @@ html[data-room] #world:focus {
 }
 @media (prefers-reduced-motion: reduce) {
     .beacon,
+    .sprout i,
+    #journeySteps li[aria-current='step']::before,
     #journey[hidden] ~ #world,
     #game[data-bridge='ready'] iframe {
         animation: none;
+    }
+    /* Static bloomed sprout instead of a frozen bud. */
+    .sprout .stem {
+        transform: scaleY(1);
+    }
+    .sprout .leaf {
+        transform: rotate(var(--tilt));
+        opacity: 1;
+    }
+    .sprout .petal {
+        transform: rotate(var(--a));
+        opacity: 1;
+    }
+    .sprout .core {
+        transform: scale(1);
     }
 }
 
@@ -496,9 +710,9 @@ html[data-room] #world:focus {
 #journey[data-returning] > * {
     animation: reveal 0.15s 0.16s backwards;
 }
-#journey[data-returning] .beacon {
-    width: 26px;
-    height: 30px;
+#journey[data-returning] .sprout {
+    transform: scale(0.72);
+    margin: -14px 0 -10px;
 }
 #journey[data-returning] strong {
     font-size: 17px;

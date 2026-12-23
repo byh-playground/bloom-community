@@ -14,10 +14,26 @@
     </head>
     <body>
         <main>
-            <div id="journey" role="status" aria-live="polite">
-                <span class="beacon" aria-hidden="true"></span>
+            <div id="journey" role="status" aria-live="polite" data-stage="0">
+                <span class="sprout" aria-hidden="true">
+                    <i class="petal" style="--a: -72deg"></i>
+                    <i class="petal" style="--a: -36deg"></i>
+                    <i class="petal" style="--a: 0deg"></i>
+                    <i class="petal" style="--a: 36deg"></i>
+                    <i class="petal" style="--a: 72deg"></i>
+                    <i class="core"></i>
+                    <i class="leaf left"></i>
+                    <i class="leaf right"></i>
+                    <i class="stem"></i>
+                    <i class="ground"></i>
+                </span>
                 <strong id="journeyTitle">별빛 광장</strong>
                 <span id="journeyStatus">마을을 불러오는 중…</span>
+                <ol id="journeySteps" aria-label="로딩 단계">
+                    <li>게임 불러오기</li>
+                    <li>시연 준비</li>
+                    <li>실내 준비</li>
+                </ol>
                 <div id="journeyActions" hidden>
                     <button id="journeyRetry" type="button">다시 시도</button>
                     <button id="journeyPlaza" type="button">광장으로 돌아가기</button>
@@ -66,7 +82,7 @@
                     <button id="back" type="button">← 마을로</button>
                 </div>
             </section>
-            <span id="communityVersion">커뮤니티 v0.2.0</span>
+            <span id="communityVersion">커뮤니티 v0.2.1</span>
         </main>
         <script type="module">
             try {
