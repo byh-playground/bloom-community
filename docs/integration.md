@@ -2,6 +2,8 @@
 
 ## 광장에 3D 건물 등록하기
 
+등록 전에 게임을 `community: true`로 공통 빌드하고 GitHub Pages에 게시합니다. 등록 PR과 main의 게시 작업은 `village/plaza.tmj`의 Game 항목에서 경로를 읽고 BLOOM Reference 검사로 공개된 로더와 빌드 파일의 실제 바이트를 대조합니다. 게임 저장소의 CI가 없어도 이 검사는 실행됩니다. 검사 실패 시 해당 게임을 먼저 고치고 동일한 워크플로를 재실행합니다.
+
 1. Community의 [plaza.tmj](../village/plaza.tmj)를 Tiled로 엽니다. `Ground`, `Paths`, `Meadow`는 지면, `Grove`와 `Furnishings`는 나무와 가로등의 배치 기준입니다. `Events`의 `Block` 직사각형은 통행을 막습니다. 숨겨진 오브젝트 레이어는 눈 아이콘을 켜서 편집합니다.
 2. 게임 저장소에서 `community/hd.json`, 건물 메시 JSON과 PNG 텍스처를 준비합니다. [소울모리의 생성기](https://github.com/byh-playground/bloom-soulmori/blob/main/scripts/build-community.mjs)를 예로 볼 수 있습니다.
 3. 광장의 `Games` 레이어에 점을 추가합니다. 클래스는 `Game`, 이름은 게임 ID, 문자열 속성 `root`는 같은 출처의 배포 경로입니다. 점은 건물 바닥의 북서쪽 모서리입니다. 길과 문이 겹치거나 막히지 않도록 배치합니다. `Lot`은 준비 중인 가판대의 기준점입니다.
