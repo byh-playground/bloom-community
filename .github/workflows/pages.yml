@@ -28,6 +28,11 @@ jobs:
                   package-manager-cache: false
             - name: Install locked browser builder
               run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Verify published GameKit releases for registered games
+              uses: byh-playground/bloom-reference/.github/actions/check-browser@b221b61eb340c7235685104811b702a48b7fa77e
+              with:
+                  mode: plaza
+                  file: village/plaza.tmj
             - id: channel
               run: node --input-type=module -e "import { CHANNEL_PROTOCOL } from './src/channel.js'; console.log('protocol=' + CHANNEL_PROTOCOL)" >> "$GITHUB_OUTPUT"
             - name: Verify pinned modules and stage runtime
